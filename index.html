@@ -63,6 +63,13 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
 .mic[aria-pressed=true]{background:var(--acc);color:#fff}
 .mic[aria-pressed=true] .dot{background:#fff;animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.3}}
+.th[data-src]{cursor:zoom-in}
+.th .play{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:30px;text-shadow:0 1px 6px rgba(0,0,0,.7);pointer-events:none}
+.vw{position:fixed;inset:0;background:#000;z-index:30;display:none;flex-direction:column}
+.vw.on{display:flex}
+.vw .stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:8px}
+.vw img,.vw video{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.vw button{margin:10px;min-height:56px;font-size:18px;background:#fff;color:#16191d;border:0}
 .th.au{width:auto;flex:1 1 240px;height:auto;background:var(--bg);padding:8px 8px 26px}
 .th.au audio{width:100%;height:40px;display:block}
 </style>
@@ -156,6 +163,11 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   </div>
 </div>
 
+<div class="vw" id="vw" role="dialog" aria-modal="true" aria-label="Großansicht">
+  <div class="stage" id="vwStage"></div>
+  <button type="button" id="vwClose">Schließen</button>
+</div>
+
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -182,7 +194,7 @@ async function shrink(blob,rot=0){const i=await loadImg(blob);let w=i.naturalWid
 async function toMedia(file){if(file.type.startsWith('image/')){let b=file;try{b=await shrink(file)}catch(e){}return{id:uid(),type:'image',blob:b}}if(file.type.startsWith('video/'))return{id:uid(),type:'video',blob:file,big:file.size>VIDWARN};if(file.type.startsWith('audio/'))return{id:uid(),type:'audio',blob:file};return null}
 const kb=n=>n>1048576?(n/1048576).toFixed(1).replace('.',',')+' MB':Math.round(n/1024)+' KB';
 let urls=[];const url=b=>{const u=URL.createObjectURL(b);urls.push(u);return u};
-function thumb(m){if(m.type==='audio')return `<div class="th au"><audio src="${url(m.blob)}" controls preload="metadata"></audio><span class="tag">Sprachmemo · ${kb(m.blob.size)}</span></div>`;return `<div class="th">${m.type==='image'?`<img src="${url(m.blob)}" alt="Foto">`:`<video src="${url(m.blob)}" muted playsinline preload="metadata"></video>`}<span class="tag">${m.type==='image'?'Foto':'Video'} · ${kb(m.blob.size)}</span></div>`}
+function thumb(m){if(m.type==='audio')return `<div class="th au"><audio src="${url(m.blob)}" controls preload="metadata"></audio><span class="tag">Sprachmemo · ${kb(m.blob.size)}</span></div>`;const u=url(m.blob);return `<div class="th" role="button" tabindex="0" aria-label="${m.type==='image'?'Foto':'Video'} groß anzeigen" data-src="${u}" data-kind="${m.type}">${m.type==='image'?`<img src="${u}" alt="">`:`<video src="${u}" muted playsinline preload="metadata"></video><span class="play">▶</span>`}<span class="tag">${m.type==='image'?'Foto':'Video'} · ${kb(m.blob.size)}</span></div>`}
 
 /* ---- Neuer Eintrag ---- */
 let newMedia=[];
@@ -230,7 +242,7 @@ $('fAdd').onchange=async e=>{syncFields();await addFiles([...e.target.files],dra
 $('sOpen').onclick=()=>{syncFields();draft.status='open';fillDlg()};$('sDone').onclick=()=>{syncFields();draft.status='done';fillDlg()};
 $('dEdit').onclick=()=>{syncFields();setMode(!$('dlg').classList.contains('edit'));fillDlg()};
 $('dClose').onclick=closeDlg;$('ov').onclick=e=>{if(e.target===$('ov'))closeDlg()};
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&draft)closeDlg()});
+document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if($('vw').classList.contains('on'))closeView();else if(draft)closeDlg()});
 $('dSave').onclick=async()=>{syncFields();if(!draft.text&&!draft.media.length){$('dWarn').textContent='Der Eintrag ist leer.';return}
   const wasNew=!draft.id;const e={id:draft.id||uid(),created:draft.created,text:draft.text,area:draft.area,status:draft.status,media:draft.media.map(({big,...m})=>m),synced:false,changed:Date.now()};
   await put(e);if(wasNew){$('nText').value='';$('nArea').value='';newMedia=[];renderNew()}closeDlg();render()};
@@ -258,6 +270,17 @@ $('list').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.t){const x=cache.find(y=>y.id===b.dataset.t);if(x){x.status=x.status==='done'?'open':'done';x.changed=Date.now();x.synced=false;await put(x);render()}}
   if(b.dataset.e){const x=cache.find(y=>y.id===b.dataset.e);if(x)openDlg(x,true)}};
 for(const id of['q','fStatus','fArea','fDate'])$(id).addEventListener('input',render);
+
+/* ---- Großansicht für Fotos und Videos ---- */
+function openView(src,kind){const st=$('vwStage');st.innerHTML='';
+  const el=document.createElement(kind==='video'?'video':'img');el.src=src;
+  if(kind==='video'){el.controls=true;el.playsInline=true;el.autoplay=true}else el.alt='Foto';
+  st.appendChild(el);$('vw').classList.add('on');$('vwClose').focus()}
+function closeView(){const v=$('vwStage').querySelector('video');if(v)v.pause();$('vwStage').innerHTML='';$('vw').classList.remove('on')}
+document.addEventListener('click',e=>{const t=e.target.closest('.th[data-src]');if(t)openView(t.dataset.src,t.dataset.kind)});
+document.addEventListener('keydown',e=>{const t=e.target.closest&&e.target.closest('.th[data-src]');if(t&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openView(t.dataset.src,t.dataset.kind)}});
+$('vwClose').onclick=closeView;
+$('vwStage').onclick=e=>{if(e.target===$('vwStage'))closeView()};
 
 /* ---- Netzstatus ---- */
 function net(){const on=navigator.onLine;$('net').textContent=on?'Online':'Offline';$('net').classList.toggle('off',!on)}
