@@ -44,7 +44,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   <h1>Arbeits-Logbuch</h1>
   <div class="pills"><span class="pill" id="net">Online</span><span class="pill" id="queue">0 nicht hochgeladen</span><span class="pill" id="mem">Speicher …</span></div>
 </header>
-<p class="note">Version 7 · Testversion: Einträge bleiben nur auf diesem Handy. Das Hochladen zu Google Drive kommt im nächsten Schritt.</p>
+<p class="note">Version 8 · Testversion: Einträge bleiben nur auf diesem Handy. Das Hochladen zu Google Drive kommt im nächsten Schritt.</p>
 
 <style>
 .new{background:var(--card);border-radius:16px;padding:16px;border-top:6px solid var(--acc)}
@@ -59,6 +59,9 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
 .th .tag{position:absolute;left:4px;bottom:4px;font-size:12px;background:rgba(0,0,0,.65);color:#fff;padding:1px 6px;border-radius:6px}
 .big{width:100%;margin-top:12px;font-size:18px;min-height:56px}
 .mic{width:100%;min-height:64px;font-size:18px;display:flex;align-items:center;justify-content:center;gap:12px;background:var(--bg);border:2px solid var(--acc);color:var(--ink)}
+.tw{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--mute);margin-top:8px;min-height:44px}
+.tw input{width:22px;height:22px;min-height:0;accent-color:var(--acc)}
+.live{font-size:15px;font-style:italic;margin:4px 0 0;min-height:0;white-space:pre-wrap}
 .mic .dot{width:18px;height:18px;border-radius:50%;background:var(--acc)}
 .mic[aria-pressed=true]{background:var(--acc);color:#fff}
 .mic[aria-pressed=true] .dot{background:#fff;animation:pulse 1s infinite}
@@ -84,6 +87,8 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   <input id="nArea" list="areas" placeholder="z. B. Werkstatt, Zimmer 12, Heizung" autocomplete="off">
   <datalist id="areas"></datalist>
   <button type="button" class="mic" id="bMic" aria-pressed="false"><span class="dot"></span><span id="micLbl">Sprachmemo aufnehmen</span></button>
+  <label class="tw"><input type="checkbox" id="twOn" checked> Beim Sprachmemo mitschreiben (braucht Netz)</label>
+  <p class="live" id="nLive" aria-live="polite"></p>
   <div class="row">
     <button type="button" id="bPhoto">Foto aufnehmen</button>
     <button type="button" id="bVideo">Video aufnehmen</button>
@@ -165,6 +170,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
     <input type="file" id="fRep" accept="image/*,video/*" hidden>
     <input type="file" id="fAdd" accept="image/*,video/*" multiple hidden>
     <button type="button" class="mic ed" id="dMic" aria-pressed="false" style="margin-top:10px"><span class="dot"></span><span id="dMicLbl">Sprachmemo hinzufügen</span></button>
+    <p class="live ed" id="dLive" aria-live="polite"></p>
     <button type="button" class="ed" id="dAdd" style="margin-top:10px;width:100%">Foto oder Video hinzufügen</button>
     <div class="warn" id="dWarn"></div>
     <div class="dacts">
@@ -231,9 +237,33 @@ async function addFiles(files,target){for(const f of files){try{nStat((f.type.st
 $('bPhoto').onclick=()=>$('fPhoto').click();$('bVideo').onclick=()=>$('fVideo').click();$('bGal').onclick=()=>$('fGal').click();
 for(const id of['fPhoto','fVideo','fGal'])$(id).onchange=async e=>{await addFiles([...e.target.files],newMedia);e.target.value='';renderNew()};
 /* ---- Sprachmemo (funktioniert offline, Aufnahme bleibt auf dem Handy) ---- */
-let rec=null,recT=0,recTimer=null,recStream=null,recCtx=null;
-const ctxNew={btn:'bMic',lbl:'micLbl',idle:'Sprachmemo aufnehmen',stat:t=>nStat(t),add:m=>{newMedia.push(m);renderNew()}};
-const ctxDlg={btn:'dMic',lbl:'dMicLbl',idle:'Sprachmemo hinzufügen',stat:t=>{$('dWarn').textContent=t||''},add:m=>{if(draft){draft.media.push(m);fillDlg()}else delBlob(m.id)}};
+let rec=null,recT=0,recTimer=null,recStream=null,recCtx=null,recFinish=Promise.resolve();
+const addText=(el,t)=>{const v=el.value.trim();el.value=(v?v+'\n':'')+t};
+const ctxNew={btn:'bMic',lbl:'micLbl',live:'nLive',idle:'Sprachmemo aufnehmen',stat:t=>nStat(t),add:m=>{newMedia.push(m);renderNew()},text:t=>addText($('nText'),t)};
+const ctxDlg={btn:'dMic',lbl:'dMicLbl',live:'dLive',idle:'Sprachmemo hinzufügen',stat:t=>{$('dWarn').textContent=t||''},add:m=>{if(draft){draft.media.push(m);fillDlg()}else delBlob(m.id)},
+  text:t=>{if(!draft)return;addText($('dText'),t);draft.text=$('dText').value.trim();$('dPrev').textContent=draft.text}};
+
+/* ---- Mitschreiben während der Aufnahme (Google-Spracherkennung, nur mit Netz) ---- */
+try{const v=localStorage.getItem('logbuch.tw');if(v!==null)$('twOn').checked=v==='1'}catch(e){}
+$('twOn').onchange=()=>{try{localStorage.setItem('logbuch.tw',$('twOn').checked?'1':'0')}catch(e){}};
+let tw=null,twFinal='',twInterim='',twDead=false,twEnded=null;
+function twStart(ctx){twFinal='';twInterim='';twDead=false;$(ctx.live).textContent='';
+  const S=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!$('twOn').checked)return;
+  if(!S){$(ctx.live).textContent='Mitschreiben geht in diesem Browser nicht.';return}
+  if(!navigator.onLine){$(ctx.live).textContent='Kein Netz: nur Sprachmemo, ohne Text.';return}
+  const go=()=>{const r=new S();r.lang='de-DE';r.continuous=true;r.interimResults=true;
+    r.onresult=e=>{twInterim='';for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i];if(x.isFinal)twFinal+=(twFinal?' ':'')+x[0].transcript.trim();else twInterim+=x[0].transcript}
+      $(ctx.live).textContent=(twFinal+' '+twInterim).trim()};
+    r.onerror=e=>{if(['audio-capture','not-allowed','service-not-allowed','network'].includes(e.error)){twDead=true;
+      $(ctx.live).textContent=e.error==='network'?'Netz weg: Mitschreiben gestoppt, das Sprachmemo läuft weiter.':'Mitschreiben nicht möglich, das Sprachmemo läuft weiter.'}};
+    r.onend=()=>{if(twInterim){twFinal+=(twFinal?' ':'')+twInterim.trim();twInterim=''}
+      if(rec&&!twDead&&tw===r){try{go()}catch(e){}}else if(twEnded){twEnded();twEnded=null}};
+    tw=r;try{r.start()}catch(e){twDead=true}};
+  go()}
+function twStop(){return new Promise(res=>{if(!tw){res(twFinal.trim());return}const r=tw;tw=null;
+  const done=()=>res(twFinal.trim());const to=setTimeout(()=>{twEnded=null;done()},1500);twEnded=()=>{clearTimeout(to);done()};
+  try{r.stop()}catch(e){clearTimeout(to);done()}})}
 async function startRec(ctx){const lbl=t=>$(ctx.lbl).textContent=t;
   if(!navigator.mediaDevices||!window.MediaRecorder){lbl('Aufnahme wird von diesem Browser nicht unterstützt');return}
   try{recStream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){lbl('Kein Mikrofon-Zugriff. Bitte in Chrome erlauben.');return}
@@ -241,15 +271,16 @@ async function startRec(ctx){const lbl=t=>$(ctx.lbl).textContent=t;
   const chunks=[];rec=new MediaRecorder(recStream,type?{mimeType:type,audioBitsPerSecond:32000}:{});recCtx=ctx;
   rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
   rec.onstop=()=>{recStream.getTracks().forEach(t=>t.stop());clearInterval(recTimer);$(ctx.btn).setAttribute('aria-pressed','false');lbl(ctx.idle);
-    const b=new Blob(chunks,{type:rec.mimeType||'audio/webm'});rec=null;recCtx=null;if(!b.size)return;
-    ctx.stat('Sprachmemo wird gesichert …');stash({id:uid(),type:'audio',blob:b}).then(m=>{ctx.stat('');ctx.add(m)}).catch(err=>{ctx.stat('Sprachmemo konnte nicht gesichert werden.');showErr(err)})};
-  rec.start(1000);recT=Date.now();$(ctx.btn).setAttribute('aria-pressed','true');
+    const twP=twStop().then(t=>{if(t){ctx.text(t);$(ctx.live).textContent='Mitgeschrieben und ins Textfeld übernommen.'}else if(!$(ctx.live).textContent.startsWith('Kein Netz')&&!$(ctx.live).textContent.startsWith('Mitschreiben'))$(ctx.live).textContent=''});
+    const b=new Blob(chunks,{type:rec.mimeType||'audio/webm'});rec=null;recCtx=null;if(!b.size){recFinish=twP;return}
+    ctx.stat('Sprachmemo wird gesichert …');const stP=stash({id:uid(),type:'audio',blob:b}).then(m=>{ctx.stat('');ctx.add(m)}).catch(err=>{ctx.stat('Sprachmemo konnte nicht gesichert werden.');showErr(err)});recFinish=Promise.all([twP,stP])};
+  rec.start(1000);recT=Date.now();$(ctx.btn).setAttribute('aria-pressed','true');twStart(ctx);
   const tick=()=>{const s=Math.floor((Date.now()-recT)/1000);lbl('Stopp · '+Math.floor(s/60)+':'+pad(s%60))};tick();recTimer=setInterval(tick,500)}
-const stopRec=()=>new Promise(r=>{if(!rec)return r();const old=rec.onstop;rec.onstop=ev=>{old(ev);setTimeout(r,300)};rec.stop()});
+const stopRec=()=>new Promise(r=>{if(!rec)return r();const old=rec.onstop;rec.onstop=ev=>{old(ev);recFinish.then(r,r)};rec.stop()});
 $('bMic').onclick=()=>{if(rec){if(recCtx===ctxNew)rec.stop();return}startRec(ctxNew)};
 $('dMic').onclick=()=>{if(rec){if(recCtx===ctxDlg)rec.stop();return}syncFields();startRec(ctxDlg)};
 
-$('bNext').onclick=async()=>{if(rec){await stopRec();setTimeout(()=>$('bNext').click(),300);return}const t=$('nText').value.trim();if(!t&&!newMedia.length){$('nText').focus();return}
+$('bNext').onclick=async()=>{if(rec){await stopRec();$('bNext').click();return}await recFinish.catch(()=>{});const t=$('nText').value.trim();if(!t&&!newMedia.length){$('nText').focus();return}
   openDlg({id:null,created:Date.now(),text:t,area:$('nArea').value.trim(),status:'open',media:newMedia.slice(),synced:false},false)};
 
 /* ---- Dialog ---- */
@@ -276,7 +307,7 @@ $('sOpen').onclick=()=>{syncFields();draft.status='open';fillDlg()};$('sDone').o
 $('dEdit').onclick=()=>{syncFields();setMode(!$('dlg').classList.contains('edit'));fillDlg()};
 $('dClose').onclick=closeDlg;$('ov').onclick=e=>{if(e.target===$('ov'))closeDlg()};
 document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if($('vw').classList.contains('on'))closeView();else if(draft)closeDlg()});
-$('dSave').onclick=async()=>{if(rec&&recCtx===ctxDlg){await stopRec();await new Promise(r=>setTimeout(r,600))}syncFields();if(!draft.text&&!draft.media.length){$('dWarn').textContent='Der Eintrag ist leer.';return}
+$('dSave').onclick=async()=>{if(rec&&recCtx===ctxDlg)await stopRec();await recFinish.catch(()=>{});syncFields();if(!draft.text&&!draft.media.length){$('dWarn').textContent='Der Eintrag ist leer.';return}
   const wasNew=!draft.id;const e={id:draft.id||uid(),created:draft.created,text:draft.text,area:draft.area,status:draft.status,media:draft.media.map(({big,...m})=>m),synced:false,changed:Date.now()};
   const btn=$('dSave');btn.disabled=true;btn.textContent='Speichert …';$('dWarn').textContent='';
   try{await Promise.race([put(e),new Promise((_,rj)=>setTimeout(()=>rj(new Error('Zeitüberschreitung')),90000))])}
@@ -316,7 +347,7 @@ async function render(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[];renderNe
   const active=$('q').value.trim()||st||md||rg||dt||fa;const other=structured||known.length;
   let hint=active?rows.length+' Treffer'+(parts.length?' · erkannt: '+parts.join(' · '):''):'';
   if(nthNote)hint+=' '+nthNote;
-  if(unknown.length)hint+=(hint?(hint.endsWith('.')?' ':'. '):'')+'Nicht gefunden: '+unknown.join(', ')+(other?' (übergangen)':'')+'. Gesprochenes in Sprachmemos wird noch nicht durchsucht.';
+  if(unknown.length)hint+=(hint?(hint.endsWith('.')?' ':'. '):'')+'Nicht gefunden: '+unknown.join(', ')+(other?' (übergangen)':'')+'. Sprachmemos ohne mitgeschriebenen Text werden nicht durchsucht.';
   if(!sr)$('qHint').textContent=hint;
   $('fReset').style.visibility=active?'visible':'hidden';
   let out='',last='';
