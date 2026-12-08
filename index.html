@@ -66,7 +66,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
 .th[data-src]{cursor:zoom-in}
 .toast{position:fixed;left:12px;right:12px;bottom:12px;z-index:40;background:#16191d;color:#fff;border-left:6px solid var(--acc);border-radius:10px;padding:12px 14px;font-size:15px;display:none}
 .toast.on{display:block}
-.th .play{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:30px;text-shadow:0 1px 6px rgba(0,0,0,.7);pointer-events:none}
+.th .play{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:30px;background:linear-gradient(135deg,#2f5d7c,#16191d);text-shadow:0 1px 6px rgba(0,0,0,.7);pointer-events:none}
 .vw{position:fixed;inset:0;background:#000;z-index:30;display:none;flex-direction:column}
 .vw.on{display:flex}
 .vw .stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:8px}
@@ -100,6 +100,9 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
 <style>
 .filters{margin:26px 0 12px;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px}
 .filters .full{grid-column:1/-1}
+.qrow{display:flex;gap:6px}.qrow input{flex:1}.qrow button{flex:none;width:52px;padding:0;font-size:20px}
+.qrow button[aria-pressed=true]{background:var(--acc);border-color:var(--acc)}
+.qhint{grid-column:1/-1;font-size:13px;color:var(--mute);margin:0;min-height:1em}
 @media(max-width:600px){.filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .list h3{font:600 15px system-ui,sans-serif;color:var(--mute);margin:20px 0 8px;border-bottom:1px solid var(--line);padding-bottom:4px}
 .e{background:var(--card);border-radius:14px;padding:12px 14px;margin-bottom:10px;border-left:6px solid var(--acc)}
@@ -116,10 +119,11 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
 </style>
 <section aria-label="Einträge">
   <div class="filters">
-    <input id="q" type="search" placeholder="Suchen …" aria-label="Suchen">
+    <div class="qrow"><input id="q" type="search" placeholder="Suchen …" aria-label="Suchen"><button type="button" id="qMic" aria-label="Per Sprache suchen" aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
     <select id="fStatus" aria-label="Status"><option value="">Alle</option><option value="open">Offen</option><option value="done">Erledigt</option></select>
     <select id="fArea" aria-label="Bereich"><option value="">Alle Bereiche</option></select>
     <input id="fDate" type="date" aria-label="Datum">
+    <p class="qhint" id="qHint" role="status"></p>
   </div>
   <div class="list" id="list"></div>
 </section>
@@ -132,7 +136,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
 .dlg h2{font-size:24px;margin-bottom:4px}
 .dlg .stamp{font:600 15px system-ui,sans-serif;color:var(--mute);margin-bottom:12px}
 .prev{background:var(--card);border-radius:12px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:48px}
-.dlg .ed{display:none}.dlg.edit .ed{display:block}.dlg.edit .ro{display:none}
+.dlg .ed{display:none}.dlg.edit .ed{display:block}.dlg.edit .mic.ed{display:flex}.dlg.edit .ro{display:none}
 .mrow{display:flex;gap:10px;align-items:center;margin-top:10px;background:var(--card);border-radius:12px;padding:8px}
 .mrow .th{flex:none}
 .mrow .mb{display:flex;gap:6px;flex-wrap:wrap}
@@ -155,6 +159,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
     <div id="dMedia"></div>
     <input type="file" id="fRep" accept="image/*,video/*" hidden>
     <input type="file" id="fAdd" accept="image/*,video/*" multiple hidden>
+    <button type="button" class="mic ed" id="dMic" aria-pressed="false" style="margin-top:10px"><span class="dot"></span><span id="dMicLbl">Sprachmemo hinzufügen</span></button>
     <button type="button" class="ed" id="dAdd" style="margin-top:10px;width:100%">Foto oder Video hinzufügen</button>
     <div class="warn" id="dWarn"></div>
     <div class="dacts">
@@ -185,24 +190,33 @@ const fmtFull=t=>fmtDay(t)+', '+fmtTime(t)+' Uhr';
 
 /* ---- Speicher: IndexedDB, sonst nur im Arbeitsspeicher ---- */
 let db=null,mem=[];
-function openDB(){return new Promise(res=>{try{const r=indexedDB.open('logbuch',1);r.onupgradeneeded=()=>r.result.createObjectStore('entries',{keyPath:'id'});r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>res()}catch(e){res()}})}
-function tx(mode,fn){return new Promise((res,rej)=>{try{const t=db.transaction('entries',mode);const s=t.objectStore('entries');const out=fn(s);t.oncomplete=()=>res(out&&out.result);t.onerror=()=>rej(t.error)}catch(e){rej(e)}})}
+function openDB(){return new Promise(res=>{try{const r=indexedDB.open('logbuch',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('entries'))d.createObjectStore('entries',{keyPath:'id'});if(!d.objectStoreNames.contains('media'))d.createObjectStore('media',{keyPath:'id'})};r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>res();r.onblocked=()=>res()}catch(e){res()}})}
+function tx(mode,fn,store='entries'){return new Promise((res,rej)=>{try{const t=db.transaction(store,mode);const s=t.objectStore(store);const out=fn(s);t.oncomplete=()=>res(out&&out.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error||new Error('Abgebrochen'))}catch(e){rej(e)}})}
 async function all(){if(!db)return mem.slice();try{return await tx('readonly',s=>s.getAll())||[]}catch(e){return mem.slice()}}
-async function put(e){if(!db){mem=mem.filter(x=>x.id!==e.id);mem.push(e);return}await tx('readwrite',s=>s.put(e))}
+/* Einträge speichern nur Verweise auf Medien; die Dateien selbst liegen im Medien-Speicher. */
+const slim=e=>({...e,media:e.media.map(({big,blob,...m})=>m.stored?m:{...m,blob})});
+async function put(e){const x=slim(e);if(!db){mem=mem.filter(y=>y.id!==x.id);mem.push(e);return}await tx('readwrite',s=>s.put(x))}
 async function del(id){mem=mem.filter(x=>x.id!==id);if(db){try{await tx('readwrite',s=>s.delete(id))}catch(e){}}}
+const putBlob=(id,blob)=>tx('readwrite',s=>s.put({id,blob}),'media');
+const getBlob=async id=>{try{const r=await tx('readonly',s=>s.get(id),'media');return r&&r.blob}catch(e){return null}};
+const delBlob=async id=>{try{await tx('readwrite',s=>s.delete(id),'media')}catch(e){}};
+/* Datei sofort in den App-Speicher schreiben. Danach liegt sie dort und nicht im Arbeitsspeicher. */
+async function stash(m){if(!db){m.blob=new Blob([await m.blob.arrayBuffer()],{type:m.blob.type});return m}
+  await putBlob(m.id,m.blob);const b=await getBlob(m.id);if(!b)throw new Error('Datei konnte nicht gespeichert werden');m.blob=b;m.size=b.size;m.stored=true;return m}
+async function hydrate(list){if(!db)return;for(const e of list)for(const m of e.media)if(m.stored&&!m.blob){m.blob=await getBlob(m.id);if(!m.blob)m.missing=true}}
+async function cleanOrphans(){if(!db)return;try{const ents=await all();const used=new Set();ents.forEach(e=>e.media.forEach(m=>used.add(m.id)));newMedia.forEach(m=>used.add(m.id));
+  const keys=await tx('readonly',s=>s.getAllKeys(),'media')||[];for(const k of keys)if(!used.has(k))await delBlob(k)}catch(e){}}
 
 /* ---- Medien ---- */
 const MAXPX=1600,QUAL=.75,VIDWARN=60*1024*1024,VIDMAX=400*1024*1024;
 function loadImg(blob){return new Promise((res,rej)=>{const u=URL.createObjectURL(blob);const i=new Image();i.onload=()=>{URL.revokeObjectURL(u);res(i)};i.onerror=()=>{URL.revokeObjectURL(u);rej()};i.src=u})}
 async function shrink(blob,rot=0){const i=await loadImg(blob);let w=i.naturalWidth,h=i.naturalHeight;const k=Math.min(1,MAXPX/Math.max(w,h));w=Math.round(w*k);h=Math.round(h*k);const c=document.createElement('canvas');const sw=rot%180!==0;c.width=sw?h:w;c.height=sw?w:h;const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(rot*Math.PI/180);x.drawImage(i,-w/2,-h/2,w,h);return await new Promise(r=>c.toBlob(b=>r(b||blob),'image/jpeg',QUAL))}
-async function toMedia(file){if(file.type.startsWith('image/')){let b=file;try{b=await shrink(file)}catch(e){}return{id:uid(),type:'image',blob:b}}const isV=file.type.startsWith('video/'),isA=file.type.startsWith('audio/');if(!isV&&!isA)return null;
+async function toMedia(file){if(file.type.startsWith('image/')){let b=file;try{b=await shrink(file)}catch(e){}return await stash({id:uid(),type:'image',blob:b})}const isV=file.type.startsWith('video/'),isA=file.type.startsWith('audio/');if(!isV&&!isA)return null;
   if(file.size>VIDMAX)throw new Error('Das Video ist mit '+kb(file.size)+' zu groß (höchstens '+kb(VIDMAX)+'). Bitte kürzer aufnehmen.');
-  /* Sofort eine eigene Kopie anlegen: die Datei der Kamera oder Galerie kann später unlesbar werden. */
-  const copy=new Blob([await file.arrayBuffer()],{type:file.type});
-  return isV?{id:uid(),type:'video',blob:copy,big:copy.size>VIDWARN}:{id:uid(),type:'audio',blob:copy}}
+  const m=await stash({id:uid(),type:isV?'video':'audio',blob:file});if(isV)m.big=file.size>VIDWARN;return m}
 const kb=n=>n>1048576?(n/1048576).toFixed(1).replace('.',',')+' MB':Math.round(n/1024)+' KB';
 let urls=[];const url=b=>{const u=URL.createObjectURL(b);urls.push(u);return u};
-function thumb(m){if(m.type==='audio')return `<div class="th au"><audio src="${url(m.blob)}" controls preload="metadata"></audio><span class="tag">Sprachmemo · ${kb(m.blob.size)}</span></div>`;const u=url(m.blob);return `<div class="th" role="button" tabindex="0" aria-label="${m.type==='image'?'Foto':'Video'} groß anzeigen" data-src="${u}" data-kind="${m.type}">${m.type==='image'?`<img src="${u}" alt="">`:`<video src="${u}" muted playsinline preload="metadata"></video><span class="play">▶</span>`}<span class="tag">${m.type==='image'?'Foto':'Video'} · ${kb(m.blob.size)}</span></div>`}
+function thumb(m){if(!m.blob)return `<div class="th"><span class="tag">Datei fehlt</span></div>`;if(m.type==='audio')return `<div class="th au"><audio src="${url(m.blob)}" controls preload="metadata"></audio><span class="tag">Sprachmemo · ${kb(m.blob.size)}</span></div>`;const u=url(m.blob);return `<div class="th" role="button" tabindex="0" aria-label="${m.type==='image'?'Foto':'Video'} groß anzeigen" data-src="${u}" data-kind="${m.type}">${m.type==='image'?`<img src="${u}" alt="">`:`<span class="play">▶</span>`}<span class="tag">${m.type==='image'?'Foto':'Video'} · ${kb(m.blob.size)}</span></div>`}
 
 /* ---- Neuer Eintrag ---- */
 let newMedia=[];
@@ -212,28 +226,33 @@ async function addFiles(files,target){for(const f of files){try{nStat((f.type.st
 $('bPhoto').onclick=()=>$('fPhoto').click();$('bVideo').onclick=()=>$('fVideo').click();$('bGal').onclick=()=>$('fGal').click();
 for(const id of['fPhoto','fVideo','fGal'])$(id).onchange=async e=>{await addFiles([...e.target.files],newMedia);e.target.value='';renderNew()};
 /* ---- Sprachmemo (funktioniert offline, Aufnahme bleibt auf dem Handy) ---- */
-let rec=null,recT=0,recTimer=null,recStream=null;
-const micLbl=t=>$('micLbl').textContent=t;
-async function startRec(){
-  if(!navigator.mediaDevices||!window.MediaRecorder){micLbl('Aufnahme wird von diesem Browser nicht unterstützt');return}
-  try{recStream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){micLbl('Kein Mikrofon-Zugriff. Bitte in Chrome erlauben.');return}
+let rec=null,recT=0,recTimer=null,recStream=null,recCtx=null;
+const ctxNew={btn:'bMic',lbl:'micLbl',idle:'Sprachmemo aufnehmen',stat:t=>nStat(t),add:m=>{newMedia.push(m);renderNew()}};
+const ctxDlg={btn:'dMic',lbl:'dMicLbl',idle:'Sprachmemo hinzufügen',stat:t=>{$('dWarn').textContent=t||''},add:m=>{if(draft){draft.media.push(m);fillDlg()}else delBlob(m.id)}};
+async function startRec(ctx){const lbl=t=>$(ctx.lbl).textContent=t;
+  if(!navigator.mediaDevices||!window.MediaRecorder){lbl('Aufnahme wird von diesem Browser nicht unterstützt');return}
+  try{recStream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){lbl('Kein Mikrofon-Zugriff. Bitte in Chrome erlauben.');return}
   const type=['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(t=>MediaRecorder.isTypeSupported(t))||'';
-  const chunks=[];rec=new MediaRecorder(recStream,type?{mimeType:type,audioBitsPerSecond:32000}:{});
+  const chunks=[];rec=new MediaRecorder(recStream,type?{mimeType:type,audioBitsPerSecond:32000}:{});recCtx=ctx;
   rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
-  rec.onstop=()=>{recStream.getTracks().forEach(t=>t.stop());clearInterval(recTimer);$('bMic').setAttribute('aria-pressed','false');micLbl('Sprachmemo aufnehmen');
-    const b=new Blob(chunks,{type:rec.mimeType||'audio/webm'});if(b.size)newMedia.push({id:uid(),type:'audio',blob:b});rec=null;renderNew()};
-  rec.start(1000);recT=Date.now();$('bMic').setAttribute('aria-pressed','true');
-  const tick=()=>{const s=Math.floor((Date.now()-recT)/1000);micLbl('Stopp · '+Math.floor(s/60)+':'+pad(s%60))};tick();recTimer=setInterval(tick,500)}
-$('bMic').onclick=()=>{if(rec)rec.stop();else startRec()};
+  rec.onstop=()=>{recStream.getTracks().forEach(t=>t.stop());clearInterval(recTimer);$(ctx.btn).setAttribute('aria-pressed','false');lbl(ctx.idle);
+    const b=new Blob(chunks,{type:rec.mimeType||'audio/webm'});rec=null;recCtx=null;if(!b.size)return;
+    ctx.stat('Sprachmemo wird gesichert …');stash({id:uid(),type:'audio',blob:b}).then(m=>{ctx.stat('');ctx.add(m)}).catch(err=>{ctx.stat('Sprachmemo konnte nicht gesichert werden.');showErr(err)})};
+  rec.start(1000);recT=Date.now();$(ctx.btn).setAttribute('aria-pressed','true');
+  const tick=()=>{const s=Math.floor((Date.now()-recT)/1000);lbl('Stopp · '+Math.floor(s/60)+':'+pad(s%60))};tick();recTimer=setInterval(tick,500)}
+const stopRec=()=>new Promise(r=>{if(!rec)return r();const old=rec.onstop;rec.onstop=ev=>{old(ev);setTimeout(r,300)};rec.stop()});
+$('bMic').onclick=()=>{if(rec){if(recCtx===ctxNew)rec.stop();return}startRec(ctxNew)};
+$('dMic').onclick=()=>{if(rec){if(recCtx===ctxDlg)rec.stop();return}syncFields();startRec(ctxDlg)};
 
-$('bNext').onclick=()=>{if(rec){rec.stop();setTimeout(()=>$('bNext').click(),400);return}const t=$('nText').value.trim();if(!t&&!newMedia.length){$('nText').focus();return}
+$('bNext').onclick=async()=>{if(rec){await stopRec();setTimeout(()=>$('bNext').click(),300);return}const t=$('nText').value.trim();if(!t&&!newMedia.length){$('nText').focus();return}
   openDlg({id:null,created:Date.now(),text:t,area:$('nArea').value.trim(),status:'open',media:newMedia.slice(),synced:false},false)};
 
 /* ---- Dialog ---- */
 let draft=null,isEdit=false,delArm=false,repIdx=-1;
-function openDlg(e,editMode){draft={...e,media:e.media.slice()};isEdit=!!e.id;delArm=false;$('dDel').textContent='Löschen';$('dWarn').textContent='';
+let origIds=[];
+function openDlg(e,editMode){draft={...e,media:e.media.slice()};origIds=e.id?e.media.map(m=>m.id):[];isEdit=!!e.id;delArm=false;$('dDel').textContent='Löschen';$('dWarn').textContent='';
   $('dh').textContent=isEdit?'Eintrag bearbeiten':'Eintrag prüfen';setMode(editMode);fillDlg();$('ov').classList.add('on');document.body.style.overflow='hidden'}
-function closeDlg(){$('ov').classList.remove('on');document.body.style.overflow='';draft=null}
+function closeDlg(){if(rec&&recCtx===ctxDlg)rec.stop();$('ov').classList.remove('on');document.body.style.overflow='';draft=null}
 function setMode(ed){$('dlg').classList.toggle('edit',ed);$('dEdit').textContent=ed?'Vorschau':'Bearbeiten';if(ed){$('dText').value=draft.text;$('dArea').value=draft.area;setTimeout(()=>$('dText').focus(),50)}}
 function syncFields(){if($('dlg').classList.contains('edit')){draft.text=$('dText').value.trim();draft.area=$('dArea').value.trim()}}
 function fillDlg(){$('dStamp').textContent=fmtFull(draft.created);$('dPrev').textContent=draft.text||'(kein Text)';$('dAreaRo').textContent='Bereich: '+(draft.area||'nicht angegeben');
@@ -244,28 +263,30 @@ function fillDlg(){$('dStamp').textContent=fmtFull(draft.created);$('dPrev').tex
 $('dMedia').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i;syncFields();
   if(b.dataset.a==='rm'){draft.media.splice(i,1);fillDlg()}
   else if(b.dataset.a==='rep'){repIdx=i;$('fRep').click()}
-  else if(b.dataset.a==='rot'){b.disabled=true;try{draft.media[i]={...draft.media[i],blob:await shrink(draft.media[i].blob,90)}}catch(err){}fillDlg()}};
-$('fRep').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||repIdx<0)return;const m=await toMedia(f);if(m)draft.media[repIdx]=m;repIdx=-1;fillDlg()};
+  else if(b.dataset.a==='rot'){b.disabled=true;try{const o=draft.media[i];const n=await stash({id:uid(),type:'image',blob:await shrink(o.blob,90)});draft.media[i]=n}catch(err){showErr(err)}fillDlg()}};
+$('fRep').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||repIdx<0)return;try{const m=await toMedia(f);if(m)draft.media[repIdx]=m}catch(err){showErr(err)}repIdx=-1;fillDlg()};
 $('dAdd').onclick=()=>$('fAdd').click();
 $('fAdd').onchange=async e=>{syncFields();await addFiles([...e.target.files],draft.media);e.target.value='';fillDlg()};
 $('sOpen').onclick=()=>{syncFields();draft.status='open';fillDlg()};$('sDone').onclick=()=>{syncFields();draft.status='done';fillDlg()};
 $('dEdit').onclick=()=>{syncFields();setMode(!$('dlg').classList.contains('edit'));fillDlg()};
 $('dClose').onclick=closeDlg;$('ov').onclick=e=>{if(e.target===$('ov'))closeDlg()};
 document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if($('vw').classList.contains('on'))closeView();else if(draft)closeDlg()});
-$('dSave').onclick=async()=>{syncFields();if(!draft.text&&!draft.media.length){$('dWarn').textContent='Der Eintrag ist leer.';return}
+$('dSave').onclick=async()=>{if(rec&&recCtx===ctxDlg){await stopRec();await new Promise(r=>setTimeout(r,600))}syncFields();if(!draft.text&&!draft.media.length){$('dWarn').textContent='Der Eintrag ist leer.';return}
   const wasNew=!draft.id;const e={id:draft.id||uid(),created:draft.created,text:draft.text,area:draft.area,status:draft.status,media:draft.media.map(({big,...m})=>m),synced:false,changed:Date.now()};
   const btn=$('dSave');btn.disabled=true;btn.textContent='Speichert …';$('dWarn').textContent='';
   try{await Promise.race([put(e),new Promise((_,rj)=>setTimeout(()=>rj(new Error('Zeitüberschreitung')),90000))])}
   catch(err){btn.disabled=false;btn.textContent='Speichern';$('dWarn').textContent='Speichern hat nicht geklappt ('+errText(err)+'). Der Eintrag ist noch offen, nichts ist verloren.';showErr(err);return}
   btn.disabled=false;btn.textContent='Speichern';
+  const keep=new Set(e.media.map(m=>m.id));for(const id of origIds)if(!keep.has(id))delBlob(id);
   if(wasNew){$('nText').value='';$('nArea').value='';newMedia=[];renderNew()}closeDlg();render()};
 $('dDel').onclick=async()=>{if(!delArm){delArm=true;$('dDel').textContent='Wirklich?';return}
+  for(const m of draft.media)if(m.stored)await delBlob(m.id);for(const id of origIds)await delBlob(id);
   if(draft.id)await del(draft.id);else{$('nText').value='';newMedia=[];renderNew()}closeDlg();render()};
 
 /* ---- Liste ---- */
 let cache=[];
 async function render(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[];renderNew();
-  cache=(await all()).sort((a,b)=>b.created-a.created);
+  cache=(await all()).sort((a,b)=>b.created-a.created);await hydrate(cache);
   const areas=[...new Set(cache.map(e=>e.area).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'de'));
   $('areas').innerHTML=areas.map(a=>`<option value="${esc(a)}">`).join('');
   const fa=$('fArea').value;$('fArea').innerHTML='<option value="">Alle Bereiche</option>'+areas.map(a=>`<option value="${esc(a)}"${a===fa?' selected':''}>${esc(a)}</option>`).join('');
@@ -283,6 +304,18 @@ $('list').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.t){const x=cache.find(y=>y.id===b.dataset.t);if(x){x.status=x.status==='done'?'open':'done';x.changed=Date.now();x.synced=false;await put(x);render()}}
   if(b.dataset.e){const x=cache.find(y=>y.id===b.dataset.e);if(x)openDlg(x,true)}};
 for(const id of['q','fStatus','fArea','fDate'])$(id).addEventListener('input',render);
+
+/* ---- Sprachsuche: wandelt Gesprochenes in Suchtext um ---- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let sr=null;
+$('qMic').onclick=()=>{const hint=t=>$('qHint').textContent=t||'';
+  if(sr){sr.stop();return}
+  if(!SR){hint('Sprachsuche geht in diesem Browser nicht. Nutze die Mikrofon-Taste der Tastatur.');$('q').focus();return}
+  if(rec){hint('Erst die laufende Sprachaufnahme beenden.');return}
+  sr=new SR();sr.lang='de-DE';sr.interimResults=true;sr.maxAlternatives=1;
+  sr.onresult=e=>{let t='';for(const r of e.results)t+=r[0].transcript;$('q').value=t.trim();render()};
+  sr.onerror=e=>{hint(e.error==='network'?'Sprachsuche braucht gerade Netz. Ohne Netz: Mikrofon-Taste der Tastatur nutzen.':e.error==='not-allowed'?'Kein Mikrofon-Zugriff. Bitte in Chrome erlauben.':e.error==='no-speech'?'Nichts verstanden. Noch mal versuchen.':'Sprachsuche hat nicht geklappt ('+e.error+').')};
+  sr.onend=()=>{sr=null;$('qMic').setAttribute('aria-pressed','false');if($('qHint').textContent==='Sprich jetzt …')hint('')};
+  try{sr.start();$('qMic').setAttribute('aria-pressed','true');hint('Sprich jetzt …')}catch(err){sr=null;hint('Sprachsuche konnte nicht starten.')}};
 
 /* ---- Fehleranzeige, damit nichts still hängen bleibt ---- */
 function errText(err){if(!err)return'unbekannt';if(err.name==='QuotaExceededError')return'Speicher voll';return(err.name&&err.name!=='Error'?err.name+': ':'')+(err.message||String(err))}
@@ -305,7 +338,7 @@ $('vwStage').onclick=e=>{if(e.target===$('vwStage'))closeView()};
 function net(){const on=navigator.onLine;$('net').textContent=on?'Online':'Offline';$('net').classList.toggle('off',!on)}
 addEventListener('online',net);addEventListener('offline',net);net();
 
-openDB().then(()=>{if(!db)$('mem').textContent='Nur Sitzung';render()});
+openDB().then(async()=>{if(!db)$('mem').textContent='Nur Sitzung';await cleanOrphans();render()});
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
 }
