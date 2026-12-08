@@ -44,7 +44,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   <h1>Arbeits-Logbuch</h1>
   <div class="pills"><span class="pill" id="net">Online</span><span class="pill" id="queue">0 nicht hochgeladen</span><span class="pill" id="mem">Speicher …</span></div>
 </header>
-<p class="note">Version 6 · Testversion: Einträge bleiben nur auf diesem Handy. Das Hochladen zu Google Drive kommt im nächsten Schritt.</p>
+<p class="note">Version 7 · Testversion: Einträge bleiben nur auf diesem Handy. Das Hochladen zu Google Drive kommt im nächsten Schritt.</p>
 
 <style>
 .new{background:var(--card);border-radius:16px;padding:16px;border-top:6px solid var(--acc)}
@@ -298,15 +298,25 @@ async function render(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[];renderNe
   const P=parseQuery($('q').value);
   const st=P.status||$('fStatus').value,md=P.media||$('fMedia').value,rg=P.range||$('fRange').value,dt=$('fDate').value;
   /* Wörter, die in keinem Eintrag vorkommen, sind meist Füllwörter. Sie werden übergangen, sofern sonst etwas erkannt wurde. */
-  const unknown=P.words.filter(w=>!cache.some(e=>matchWords(e,[w])));const known=P.words.filter(w=>!unknown.includes(w));
-  const other=P.media||P.status||P.range||P.nth||known.length;const useWords=other?known:P.words;
-  let rows=cache.filter(e=>(!st||e.status===st)&&(!fa||e.area===fa)&&(!dt||dayKey(e.created)===dt)&&inRange(e.created,rg)&&hasMedia(e,md)&&matchWords(e,useWords));
-  if(P.nth){const asc=rows.slice().sort((a,b)=>a.created-b.created);const pick=P.nth==='last'?asc[asc.length-1]:asc[P.nth-1];rows=pick?[pick]:[]}
+  const structured=!!(P.media||P.status||P.range||P.nth);
+  const base=cache.filter(e=>(!st||e.status===st)&&(!fa||e.area===fa)&&(!dt||dayKey(e.created)===dt)&&inRange(e.created,rg)&&hasMedia(e,md));
+  let known=P.words.filter(w=>base.some(e=>matchWords(e,[w])));let unknown=P.words.filter(w=>!known.includes(w));
+  /* Mit erkanntem Filter (Foto, heute, zweite ...) engen Wörter nur ein, wenn danach noch etwas übrig bleibt. */
+  let rows=base.filter(e=>matchWords(e,structured?known:P.words));
+  if(structured&&known.length&&!rows.length){rows=base;unknown=unknown.concat(known);known=[]}
+  let nthNote='';
+  if(P.nth){const asc=rows.slice().sort((a,b)=>a.created-b.created);
+    if(md&&md!=='none'){/* "das zweite Video" = die zweite Videodatei, auch wenn zwei im selben Eintrag stecken */
+      const items=[];for(const e of asc)for(const m of e.media)if(m.type===md)items.push(e);
+      const pick=P.nth==='last'?items[items.length-1]:items[P.nth-1];const name={image:'Foto',video:'Video',audio:'Sprachmemo'}[md];
+      if(!pick)nthNote=`Es gibt hier nur ${items.length} ${name}${items.length===1?'':md==='image'?'s':'s'}, ein ${P.nth}. gibt es nicht.`;rows=pick?[pick]:[]}
+    else{const pick=P.nth==='last'?asc[asc.length-1]:asc[P.nth-1];if(!pick)nthNote=`Es gibt hier nur ${asc.length} Einträge.`;rows=pick?[pick]:[]}}
   const parts=[];if(P.media)parts.push({image:'mit Foto',video:'mit Video',audio:'mit Sprachmemo'}[P.media]);if(P.status)parts.push(P.status==='open'?'offen':'erledigt');
   if(P.range)parts.push($('fRange').querySelector(`option[value="${P.range}"]`).textContent.toLowerCase());if(P.nth)parts.push(P.nth==='last'?'der neueste':'der '+P.nth+'.');if(known.length)parts.push('Wörter: '+known.join(', '));
-  const active=$('q').value.trim()||st||md||rg||dt||fa;
+  const active=$('q').value.trim()||st||md||rg||dt||fa;const other=structured||known.length;
   let hint=active?rows.length+' Treffer'+(parts.length?' · erkannt: '+parts.join(' · '):''):'';
-  if(unknown.length)hint+=(hint?'. ':'')+'Nicht gefunden: '+unknown.join(', ')+(other?' (übergangen)':'')+'. Gesprochenes in Sprachmemos wird noch nicht durchsucht.';
+  if(nthNote)hint+=' '+nthNote;
+  if(unknown.length)hint+=(hint?(hint.endsWith('.')?' ':'. '):'')+'Nicht gefunden: '+unknown.join(', ')+(other?' (übergangen)':'')+'. Gesprochenes in Sprachmemos wird noch nicht durchsucht.';
   if(!sr)$('qHint').textContent=hint;
   $('fReset').style.visibility=active?'visible':'hidden';
   let out='',last='';
@@ -314,7 +324,7 @@ async function render(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[];renderNe
     out+=`<article class="e${e.status==='done'?' done':''}"><div class="meta"><span class="time">${fmtTime(e.created)}</span>${e.area?`<span class="area">${esc(e.area)}</span>`:''}<span>${e.status==='done'?'Erledigt':'Offen'}</span>${e.synced?'':'<span class="sync">nicht hochgeladen</span>'}</div>
     ${e.text?`<p>${esc(e.text)}</p>`:''}${e.media.length?`<div class="thumbs">${e.media.map(thumb).join('')}</div>`:''}
     <div class="acts"><button type="button" data-t="${e.id}">${e.status==='done'?'Wieder offen':'Erledigt'}</button><button type="button" data-e="${e.id}">Bearbeiten</button></div></article>`}
-  $('list').innerHTML=out||`<div class="empty">${cache.length?'Keine Einträge zu diesem Filter.':'Noch keine Einträge. Leg oben los.'}</div>`;
+  $('list').innerHTML=out||`<div class="empty">${cache.length?'Keine Einträge zu diesem Filter.<br><small>'+esc(hint)+'</small>':'Noch keine Einträge. Leg oben los.'}</div>`;
   $('queue').textContent=cache.filter(e=>!e.synced).length+' nicht hochgeladen';
   try{const s=await navigator.storage.estimate();$('mem').textContent='Belegt: '+kb(s.usage||0)}catch(e){$('mem').textContent=db?'Speicher: Browser':'Nur Sitzung'}}
 $('list').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
@@ -328,6 +338,7 @@ const norm=t=>String(t||'').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe'
 const STOP=new Set(('der die das den dem des ein eine einen einem einer eines und oder auch noch nur von vom im in ins mit zum zur am an auf aus bei beim fuer ich mir mich mein meine meinen meiner du dir mal bitte was wo wie welche welcher welches alle alles allem etwas es gibt '+
   'eintrag eintraege nach ueber unter da dort hier dann so ja nein nicht kein keine '+
   'such suche suchen sucht finde finden find zeig zeige zeigen hol hole raus heraus hervor gib liste anzeigen heraussuchen raussuchen rauszusuchen herauszusuchen aussuchen bringen nennen '+
+  'zeigt zeigst zeigen findest findet sucht such holst gibst bringst '+
   'kannst koenntest kannste wuerdest wuerde koennte bitte danke hey hallo moin sag sagen '+
   'habe hab hatte haben hast hat ist war waren sind sein wurde wurden worden werden kann koennen moechte will '+
   'gemacht hochgeladen geladen aufgenommen gespeichert eingetragen gesagt erwaehnt erzaehlt gesprochen notiert geschrieben fotografiert gefilmt drin drauf dabei datei dateien sache sachen ding dinge').split(' '));
@@ -351,7 +362,7 @@ function parseQuery(raw){let t=' '+norm(raw).replace(/[^a-z0-9. ]+/g,' ').replac
   return P}
 function lev(a,b){if(Math.abs(a.length-b.length)>2)return 9;const d=[];for(let i=0;i<=a.length;i++){d[i]=[i];for(let j=1;j<=b.length;j++)d[i][j]=i?Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1)):j}return d[a.length][b.length]}
 const stem=q=>q.length>5?q.replace(/(ern|en|er|es|e|n|s)$/,''):q;
-function wordHit(q,words,full){if(full.includes(q)||full.includes(stem(q)))return true;for(const w of words){if(q.length>=4&&lev(q,w.slice(0,q.length))<=1)return true;if(q.length>=7&&lev(q,w)<=2)return true}return false}
+function wordHit(q,words,full){if(full.includes(q)||full.includes(stem(q)))return true;for(const w of words){if(q.length>=5&&lev(q,w)<=1)return true;if(q.length>=6&&w.length>q.length&&lev(q,w.slice(0,q.length))<=1)return true;if(q.length>=8&&lev(q,w)<=2)return true}return false}
 function matchWords(e,qs){if(!qs.length)return true;const full=norm(e.text+' '+e.area);const words=full.split(/[^a-z0-9]+/).filter(Boolean);return qs.every(q=>wordHit(q,words,full))}
 function hasMedia(e,m){if(!m)return true;if(m==='none')return!e.media.length;return e.media.some(x=>x.type===m)}
 function startOfDay(d){const x=new Date(d);x.setHours(0,0,0,0);return x.getTime()}
