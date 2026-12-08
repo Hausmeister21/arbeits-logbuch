@@ -15,7 +15,7 @@
    PICTURE: das Eingabefeld selbst, groß, oben; darunter die Einträge als Zettel
    COLOUR/TYPE: Weiß, Graphit, Signalorange als Akzent, Stahlblau als Stütze; Archivo
    LAYOUT: eine Spalte, max 720px, Knöpfe 48px+, Dialog von unten */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121417);--card:light-dark(#f2f3f5,#1c1f24);--ink:light-dark(#16191d,#eceef1);--mute:light-dark(#5b6370,#9aa3ae);--line:light-dark(#d9dde2,#2c3139);--acc:#e4572e;--acc-ink:#fff;--sup:light-dark(#2f5d7c,#7fb2d6);--ok:light-dark(#2f5d7c,#7fb2d6)}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121417);--card:light-dark(#f2f3f5,#1c1f24);--ink:light-dark(#16191d,#eceef1);--mute:light-dark(#5b6370,#9aa3ae);--line:light-dark(#d9dde2,#2c3139);--acc:#e4572e;--acc-ink:#fff;--sup:light-dark(#2f5d7c,#7fb2d6);--ok:light-dark(#1f8a4c,#4cc283);--ok-bg:light-dark(#e6f5ec,#15281d);--open-bg:light-dark(#fdeee8,#2a1a14)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
@@ -44,7 +44,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   <h1>Arbeits-Logbuch</h1>
   <div class="pills"><span class="pill" id="net">Online</span><span class="pill" id="queue">0 nicht hochgeladen</span><span class="pill" id="mem">Speicher …</span></div>
 </header>
-<p class="note">Version 8 · Testversion: Einträge bleiben nur auf diesem Handy. Das Hochladen zu Google Drive kommt im nächsten Schritt.</p>
+<p class="note">Version 9 · Testversion: Einträge bleiben nur auf diesem Handy. Das Hochladen zu Google Drive kommt im nächsten Schritt.</p>
 
 <style>
 .new{background:var(--card);border-radius:16px;padding:16px;border-top:6px solid var(--acc)}
@@ -114,13 +114,18 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
 @media(max-width:600px){.filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .list h3{font:600 15px system-ui,sans-serif;color:var(--mute);margin:20px 0 8px;border-bottom:1px solid var(--line);padding-bottom:4px}
 .e{background:var(--card);border-radius:14px;padding:12px 14px;margin-bottom:10px;border-left:6px solid var(--acc)}
-.e.done{border-left-color:var(--sup);opacity:.85}
+.e.done{border-left-color:var(--ok);background:var(--ok-bg)}
+.e.open{background:var(--open-bg)}
+.st{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;color:#fff;font-weight:700;white-space:nowrap}
+.st.open{background:var(--acc)}.st.done{background:var(--ok)}
+.e .acts .bDone{background:var(--ok);border-color:var(--ok);color:#fff}
+.e .acts .bOpen{background:var(--bg);border:2px solid var(--acc);color:var(--ink)}
 .e .meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font:600 14px system-ui,sans-serif;color:var(--mute)}
 .e .time{font-size:20px;color:var(--ink);font-weight:800;white-space:nowrap}
 .e .area{background:var(--bg);border:1px solid var(--line);padding:2px 8px;border-radius:999px}
 .e .sync{color:var(--acc)}
 .e p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
-.e.done p{text-decoration:line-through;text-decoration-color:var(--mute)}
+
 .e .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .e .acts button{min-height:44px;font-size:15px}
 .empty{text-align:center;color:var(--mute);padding:30px 10px}
@@ -154,7 +159,8 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
 .dacts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:16px}
 .warn{color:var(--acc);font-weight:700;font-size:14px;margin-top:8px;min-height:1em}
 .stat{display:flex;gap:8px;margin-top:10px}.stat button{flex:1}
-.stat button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.stat button[aria-pressed=true]{color:#fff}
+#sOpen[aria-pressed=true]{background:var(--acc);border-color:var(--acc)}#sDone[aria-pressed=true]{background:var(--ok);border-color:var(--ok)}
 </style>
 <div class="ov" id="ov" role="dialog" aria-modal="true" aria-labelledby="dh">
   <div class="dlg" id="dlg">
@@ -352,9 +358,9 @@ async function render(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[];renderNe
   $('fReset').style.visibility=active?'visible':'hidden';
   let out='',last='';
   for(const e of rows){const k=dayKey(e.created);if(k!==last){out+=`<h3>${esc(fmtDay(e.created))}</h3>`;last=k}
-    out+=`<article class="e${e.status==='done'?' done':''}"><div class="meta"><span class="time">${fmtTime(e.created)}</span>${e.area?`<span class="area">${esc(e.area)}</span>`:''}<span>${e.status==='done'?'Erledigt':'Offen'}</span>${e.synced?'':'<span class="sync">nicht hochgeladen</span>'}</div>
+    out+=`<article class="e ${e.status==='done'?'done':'open'}"><div class="meta"><span class="time">${fmtTime(e.created)}</span>${e.area?`<span class="area">${esc(e.area)}</span>`:''}<span class="st ${e.status}">${e.status==='done'?'✓ Erledigt':'● Offen'}</span>${e.synced?'':'<span class="sync">nicht hochgeladen</span>'}</div>
     ${e.text?`<p>${esc(e.text)}</p>`:''}${e.media.length?`<div class="thumbs">${e.media.map(thumb).join('')}</div>`:''}
-    <div class="acts"><button type="button" data-t="${e.id}">${e.status==='done'?'Wieder offen':'Erledigt'}</button><button type="button" data-e="${e.id}">Bearbeiten</button></div></article>`}
+    <div class="acts"><button type="button" class="${e.status==='done'?'bOpen':'bDone'}" data-t="${e.id}">${e.status==='done'?'Wieder öffnen':'✓ Erledigt'}</button><button type="button" data-e="${e.id}">Bearbeiten</button></div></article>`}
   $('list').innerHTML=out||`<div class="empty">${cache.length?'Keine Einträge zu diesem Filter.<br><small>'+esc(hint)+'</small>':'Noch keine Einträge. Leg oben los.'}</div>`;
   $('queue').textContent=cache.filter(e=>!e.synced).length+' nicht hochgeladen';
   try{const s=await navigator.storage.estimate();$('mem').textContent='Belegt: '+kb(s.usage||0)}catch(e){$('mem').textContent=db?'Speicher: Browser':'Nur Sitzung'}}
