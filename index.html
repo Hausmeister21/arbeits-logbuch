@@ -64,6 +64,8 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
 .mic[aria-pressed=true] .dot{background:#fff;animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.3}}
 .th[data-src]{cursor:zoom-in}
+.toast{position:fixed;left:12px;right:12px;bottom:12px;z-index:40;background:#16191d;color:#fff;border-left:6px solid var(--acc);border-radius:10px;padding:12px 14px;font-size:15px;display:none}
+.toast.on{display:block}
 .th .play{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:30px;text-shadow:0 1px 6px rgba(0,0,0,.7);pointer-events:none}
 .vw{position:fixed;inset:0;background:#000;z-index:30;display:none;flex-direction:column}
 .vw.on{display:flex}
@@ -91,6 +93,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   <input type="file" id="fVideo" accept="video/*" capture="environment" hidden>
   <input type="file" id="fGal" accept="image/*,video/*" multiple hidden>
   <div class="thumbs" id="nThumbs"></div>
+  <p class="warn" id="nStatus" role="status"></p>
   <button type="button" class="pri big" id="bNext">Weiter zur Bestätigung</button>
 </section>
 
@@ -163,6 +166,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   </div>
 </div>
 
+<div class="toast" id="toast" role="alert"></div>
 <div class="vw" id="vw" role="dialog" aria-modal="true" aria-label="Großansicht">
   <div class="stage" id="vwStage"></div>
   <button type="button" id="vwClose">Schließen</button>
@@ -184,14 +188,18 @@ let db=null,mem=[];
 function openDB(){return new Promise(res=>{try{const r=indexedDB.open('logbuch',1);r.onupgradeneeded=()=>r.result.createObjectStore('entries',{keyPath:'id'});r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>res()}catch(e){res()}})}
 function tx(mode,fn){return new Promise((res,rej)=>{try{const t=db.transaction('entries',mode);const s=t.objectStore('entries');const out=fn(s);t.oncomplete=()=>res(out&&out.result);t.onerror=()=>rej(t.error)}catch(e){rej(e)}})}
 async function all(){if(!db)return mem.slice();try{return await tx('readonly',s=>s.getAll())||[]}catch(e){return mem.slice()}}
-async function put(e){if(!db){mem=mem.filter(x=>x.id!==e.id);mem.push(e);return}try{await tx('readwrite',s=>s.put(e))}catch(err){mem=mem.filter(x=>x.id!==e.id);mem.push(e)}}
+async function put(e){if(!db){mem=mem.filter(x=>x.id!==e.id);mem.push(e);return}await tx('readwrite',s=>s.put(e))}
 async function del(id){mem=mem.filter(x=>x.id!==id);if(db){try{await tx('readwrite',s=>s.delete(id))}catch(e){}}}
 
 /* ---- Medien ---- */
-const MAXPX=1600,QUAL=.75,VIDWARN=60*1024*1024;
+const MAXPX=1600,QUAL=.75,VIDWARN=60*1024*1024,VIDMAX=400*1024*1024;
 function loadImg(blob){return new Promise((res,rej)=>{const u=URL.createObjectURL(blob);const i=new Image();i.onload=()=>{URL.revokeObjectURL(u);res(i)};i.onerror=()=>{URL.revokeObjectURL(u);rej()};i.src=u})}
 async function shrink(blob,rot=0){const i=await loadImg(blob);let w=i.naturalWidth,h=i.naturalHeight;const k=Math.min(1,MAXPX/Math.max(w,h));w=Math.round(w*k);h=Math.round(h*k);const c=document.createElement('canvas');const sw=rot%180!==0;c.width=sw?h:w;c.height=sw?w:h;const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(rot*Math.PI/180);x.drawImage(i,-w/2,-h/2,w,h);return await new Promise(r=>c.toBlob(b=>r(b||blob),'image/jpeg',QUAL))}
-async function toMedia(file){if(file.type.startsWith('image/')){let b=file;try{b=await shrink(file)}catch(e){}return{id:uid(),type:'image',blob:b}}if(file.type.startsWith('video/'))return{id:uid(),type:'video',blob:file,big:file.size>VIDWARN};if(file.type.startsWith('audio/'))return{id:uid(),type:'audio',blob:file};return null}
+async function toMedia(file){if(file.type.startsWith('image/')){let b=file;try{b=await shrink(file)}catch(e){}return{id:uid(),type:'image',blob:b}}const isV=file.type.startsWith('video/'),isA=file.type.startsWith('audio/');if(!isV&&!isA)return null;
+  if(file.size>VIDMAX)throw new Error('Das Video ist mit '+kb(file.size)+' zu groß (höchstens '+kb(VIDMAX)+'). Bitte kürzer aufnehmen.');
+  /* Sofort eine eigene Kopie anlegen: die Datei der Kamera oder Galerie kann später unlesbar werden. */
+  const copy=new Blob([await file.arrayBuffer()],{type:file.type});
+  return isV?{id:uid(),type:'video',blob:copy,big:copy.size>VIDWARN}:{id:uid(),type:'audio',blob:copy}}
 const kb=n=>n>1048576?(n/1048576).toFixed(1).replace('.',',')+' MB':Math.round(n/1024)+' KB';
 let urls=[];const url=b=>{const u=URL.createObjectURL(b);urls.push(u);return u};
 function thumb(m){if(m.type==='audio')return `<div class="th au"><audio src="${url(m.blob)}" controls preload="metadata"></audio><span class="tag">Sprachmemo · ${kb(m.blob.size)}</span></div>`;const u=url(m.blob);return `<div class="th" role="button" tabindex="0" aria-label="${m.type==='image'?'Foto':'Video'} groß anzeigen" data-src="${u}" data-kind="${m.type}">${m.type==='image'?`<img src="${u}" alt="">`:`<video src="${u}" muted playsinline preload="metadata"></video><span class="play">▶</span>`}<span class="tag">${m.type==='image'?'Foto':'Video'} · ${kb(m.blob.size)}</span></div>`}
@@ -199,7 +207,8 @@ function thumb(m){if(m.type==='audio')return `<div class="th au"><audio src="${u
 /* ---- Neuer Eintrag ---- */
 let newMedia=[];
 function renderNew(){$('nThumbs').innerHTML=newMedia.map(thumb).join('')}
-async function addFiles(files,target){for(const f of files){const m=await toMedia(f);if(m)target.push(m)}}
+const nStat=t=>{$('nStatus').textContent=t||''};
+async function addFiles(files,target){for(const f of files){try{nStat((f.type.startsWith('video/')?'Video':'Datei')+' wird übernommen …');const m=await toMedia(f);if(m)target.push(m);nStat('')}catch(err){nStat(err&&err.message?err.message:'Datei konnte nicht übernommen werden.');showErr(err)}}}
 $('bPhoto').onclick=()=>$('fPhoto').click();$('bVideo').onclick=()=>$('fVideo').click();$('bGal').onclick=()=>$('fGal').click();
 for(const id of['fPhoto','fVideo','fGal'])$(id).onchange=async e=>{await addFiles([...e.target.files],newMedia);e.target.value='';renderNew()};
 /* ---- Sprachmemo (funktioniert offline, Aufnahme bleibt auf dem Handy) ---- */
@@ -245,7 +254,11 @@ $('dClose').onclick=closeDlg;$('ov').onclick=e=>{if(e.target===$('ov'))closeDlg(
 document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if($('vw').classList.contains('on'))closeView();else if(draft)closeDlg()});
 $('dSave').onclick=async()=>{syncFields();if(!draft.text&&!draft.media.length){$('dWarn').textContent='Der Eintrag ist leer.';return}
   const wasNew=!draft.id;const e={id:draft.id||uid(),created:draft.created,text:draft.text,area:draft.area,status:draft.status,media:draft.media.map(({big,...m})=>m),synced:false,changed:Date.now()};
-  await put(e);if(wasNew){$('nText').value='';$('nArea').value='';newMedia=[];renderNew()}closeDlg();render()};
+  const btn=$('dSave');btn.disabled=true;btn.textContent='Speichert …';$('dWarn').textContent='';
+  try{await Promise.race([put(e),new Promise((_,rj)=>setTimeout(()=>rj(new Error('Zeitüberschreitung')),90000))])}
+  catch(err){btn.disabled=false;btn.textContent='Speichern';$('dWarn').textContent='Speichern hat nicht geklappt ('+errText(err)+'). Der Eintrag ist noch offen, nichts ist verloren.';showErr(err);return}
+  btn.disabled=false;btn.textContent='Speichern';
+  if(wasNew){$('nText').value='';$('nArea').value='';newMedia=[];renderNew()}closeDlg();render()};
 $('dDel').onclick=async()=>{if(!delArm){delArm=true;$('dDel').textContent='Wirklich?';return}
   if(draft.id)await del(draft.id);else{$('nText').value='';newMedia=[];renderNew()}closeDlg();render()};
 
@@ -270,6 +283,12 @@ $('list').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.t){const x=cache.find(y=>y.id===b.dataset.t);if(x){x.status=x.status==='done'?'open':'done';x.changed=Date.now();x.synced=false;await put(x);render()}}
   if(b.dataset.e){const x=cache.find(y=>y.id===b.dataset.e);if(x)openDlg(x,true)}};
 for(const id of['q','fStatus','fArea','fDate'])$(id).addEventListener('input',render);
+
+/* ---- Fehleranzeige, damit nichts still hängen bleibt ---- */
+function errText(err){if(!err)return'unbekannt';if(err.name==='QuotaExceededError')return'Speicher voll';return(err.name&&err.name!=='Error'?err.name+': ':'')+(err.message||String(err))}
+function showErr(err){const t=$('toast');t.textContent='Fehler: '+errText(err);t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),8000)}
+addEventListener('error',e=>showErr(e.error||e.message));
+addEventListener('unhandledrejection',e=>showErr(e.reason));
 
 /* ---- Großansicht für Fotos und Videos ---- */
 function openView(src,kind){const st=$('vwStage');st.innerHTML='';
