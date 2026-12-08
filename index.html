@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arbeits-Logbuch</title>
+<meta name="claude:search" content="Ein persönliches Arbeits-Logbuch als Handy-App zum Testen. Man hält Einträge per Text oder Tastatur-Diktat fest, hängt Fotos und Videos an, bestätigt jeden Eintrag vor dem Speichern und markiert ihn als offen oder erledigt. Einträge tragen Datum, Uhrzeit und Bereich und lassen sich durchsuchen und filtern. Ähnlich einem Notizbuch, einer To-do-Liste oder einem Werkstattbuch.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#e4572e">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* VOICE: nüchtern, handfest, schnell bedienbar mit Arbeitshandschuh-Daumen
+   IDEA: ein Werkstatt-Laufzettel / Bautagebuch mit Stempelfeldern
+   PICTURE: das Eingabefeld selbst, groß, oben; darunter die Einträge als Zettel
+   COLOUR/TYPE: Weiß, Graphit, Signalorange als Akzent, Stahlblau als Stütze; Archivo
+   LAYOUT: eine Spalte, max 720px, Knöpfe 48px+, Dialog von unten */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121417);--card:light-dark(#f2f3f5,#1c1f24);--ink:light-dark(#16191d,#eceef1);--mute:light-dark(#5b6370,#9aa3ae);--line:light-dark(#d9dde2,#2c3139);--acc:#e4572e;--acc-ink:#fff;--sup:light-dark(#2f5d7c,#7fb2d6);--ok:light-dark(#2f5d7c,#7fb2d6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2{font-weight:800;line-height:1.05;margin:0}
+.wrap{max-width:720px;margin:0 auto;padding:16px max(4vw,14px) 80px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 16px;font-weight:700;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.pri{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:10px 12px;font-size:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.top h1{font-size:32px}
+.pills{display:flex;gap:8px;flex-wrap:wrap}
+.pill{font:600 14px system-ui,sans-serif;padding:6px 10px;border-radius:999px;background:var(--card);border:1px solid var(--line);white-space:nowrap}
+.pill.off{background:var(--acc);color:#fff;border-color:var(--acc)}
+.note{font-size:13px;color:var(--mute);margin:0 0 14px}
+</style>
+<header class="top">
+  <h1>Arbeits-Logbuch</h1>
+  <div class="pills"><span class="pill" id="net">Online</span><span class="pill" id="queue">0 nicht hochgeladen</span><span class="pill" id="mem">Speicher …</span></div>
+</header>
+<p class="note">Testversion: Einträge bleiben nur auf diesem Handy. Das Hochladen zu Google Drive kommt im nächsten Schritt.</p>
+
+<style>
+.new{background:var(--card);border-radius:16px;padding:16px;border-top:6px solid var(--acc)}
+.new h2{font-size:22px;margin-bottom:10px}
+.new textarea{min-height:120px;resize:vertical}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.row>*{flex:1 1 140px}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.th{position:relative;width:88px;height:88px;border-radius:10px;overflow:hidden;background:#000;border:1px solid var(--line)}
+.th img,.th video{width:100%;height:100%;object-fit:cover;display:block}
+.th .tag{position:absolute;left:4px;bottom:4px;font-size:12px;background:rgba(0,0,0,.65);color:#fff;padding:1px 6px;border-radius:6px}
+.big{width:100%;margin-top:12px;font-size:18px;min-height:56px}
+.mic{width:100%;min-height:64px;font-size:18px;display:flex;align-items:center;justify-content:center;gap:12px;background:var(--bg);border:2px solid var(--acc);color:var(--ink)}
+.mic .dot{width:18px;height:18px;border-radius:50%;background:var(--acc)}
+.mic[aria-pressed=true]{background:var(--acc);color:#fff}
+.mic[aria-pressed=true] .dot{background:#fff;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.3}}
+.th.au{width:auto;flex:1 1 240px;height:auto;background:var(--bg);padding:8px 8px 26px}
+.th.au audio{width:100%;height:40px;display:block}
+</style>
+<section class="new" aria-labelledby="nh">
+  <h2 id="nh">Neuer Eintrag</h2>
+  <label for="nText" class="hint" style="display:block;margin-top:0">Was hast du gemacht oder was steht an?</label>
+  <textarea id="nText" placeholder="z. B. Heizungsventil Zimmer 12 getauscht, Dichtung nachbestellen"></textarea>
+  <p class="hint">Zum Diktieren: Mikrofon-Taste auf der Handy-Tastatur antippen. Mit dem Offline-Sprachpaket von Gboard klappt das auch ohne Netz.</p>
+  <label for="nArea" class="hint" style="display:block;margin:0 0 4px">Bereich</label>
+  <input id="nArea" list="areas" placeholder="z. B. Werkstatt, Zimmer 12, Heizung" autocomplete="off">
+  <datalist id="areas"></datalist>
+  <button type="button" class="mic" id="bMic" aria-pressed="false"><span class="dot"></span><span id="micLbl">Sprachmemo aufnehmen</span></button>
+  <div class="row">
+    <button type="button" id="bPhoto">Foto aufnehmen</button>
+    <button type="button" id="bVideo">Video aufnehmen</button>
+    <button type="button" id="bGal">Aus Galerie</button>
+  </div>
+  <input type="file" id="fPhoto" accept="image/*" capture="environment" hidden>
+  <input type="file" id="fVideo" accept="video/*" capture="environment" hidden>
+  <input type="file" id="fGal" accept="image/*,video/*" multiple hidden>
+  <div class="thumbs" id="nThumbs"></div>
+  <button type="button" class="pri big" id="bNext">Weiter zur Bestätigung</button>
+</section>
+
+<style>
+.filters{margin:26px 0 12px;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px}
+.filters .full{grid-column:1/-1}
+@media(max-width:600px){.filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.list h3{font:600 15px system-ui,sans-serif;color:var(--mute);margin:20px 0 8px;border-bottom:1px solid var(--line);padding-bottom:4px}
+.e{background:var(--card);border-radius:14px;padding:12px 14px;margin-bottom:10px;border-left:6px solid var(--acc)}
+.e.done{border-left-color:var(--sup);opacity:.85}
+.e .meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font:600 14px system-ui,sans-serif;color:var(--mute)}
+.e .time{font-size:20px;color:var(--ink);font-weight:800;white-space:nowrap}
+.e .area{background:var(--bg);border:1px solid var(--line);padding:2px 8px;border-radius:999px}
+.e .sync{color:var(--acc)}
+.e p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.e.done p{text-decoration:line-through;text-decoration-color:var(--mute)}
+.e .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.e .acts button{min-height:44px;font-size:15px}
+.empty{text-align:center;color:var(--mute);padding:30px 10px}
+</style>
+<section aria-label="Einträge">
+  <div class="filters">
+    <input id="q" type="search" placeholder="Suchen …" aria-label="Suchen">
+    <select id="fStatus" aria-label="Status"><option value="">Alle</option><option value="open">Offen</option><option value="done">Erledigt</option></select>
+    <select id="fArea" aria-label="Bereich"><option value="">Alle Bereiche</option></select>
+    <input id="fDate" type="date" aria-label="Datum">
+  </div>
+  <div class="list" id="list"></div>
+</section>
+</div>
+
+<style>
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center;z-index:10}
+.ov.on{display:flex}
+.dlg{background:var(--bg);width:100%;max-width:720px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px max(4vw,14px) 22px}
+.dlg h2{font-size:24px;margin-bottom:4px}
+.dlg .stamp{font:600 15px system-ui,sans-serif;color:var(--mute);margin-bottom:12px}
+.prev{background:var(--card);border-radius:12px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:48px}
+.dlg .ed{display:none}.dlg.edit .ed{display:block}.dlg.edit .ro{display:none}
+.mrow{display:flex;gap:10px;align-items:center;margin-top:10px;background:var(--card);border-radius:12px;padding:8px}
+.mrow .th{flex:none}
+.mrow .mb{display:flex;gap:6px;flex-wrap:wrap}
+.mrow .mb button{min-height:44px;font-size:14px;padding:0 10px}
+.dacts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:16px}
+.warn{color:var(--acc);font-weight:700;font-size:14px;margin-top:8px;min-height:1em}
+.stat{display:flex;gap:8px;margin-top:10px}.stat button{flex:1}
+.stat button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+</style>
+<div class="ov" id="ov" role="dialog" aria-modal="true" aria-labelledby="dh">
+  <div class="dlg" id="dlg">
+    <h2 id="dh">Eintrag prüfen</h2>
+    <div class="stamp" id="dStamp"></div>
+    <div class="ro"><div class="prev" id="dPrev"></div><div class="stamp" style="margin-top:8px" id="dAreaRo"></div></div>
+    <div class="ed">
+      <textarea id="dText" style="min-height:120px"></textarea>
+      <input id="dArea" list="areas" placeholder="Bereich" style="margin-top:8px" autocomplete="off">
+    </div>
+    <div class="stat"><button type="button" id="sOpen" aria-pressed="true">Offen</button><button type="button" id="sDone" aria-pressed="false">Erledigt</button></div>
+    <div id="dMedia"></div>
+    <input type="file" id="fRep" accept="image/*,video/*" hidden>
+    <input type="file" id="fAdd" accept="image/*,video/*" multiple hidden>
+    <button type="button" class="ed" id="dAdd" style="margin-top:10px;width:100%">Foto oder Video hinzufügen</button>
+    <div class="warn" id="dWarn"></div>
+    <div class="dacts">
+      <button type="button" class="pri" id="dSave">Speichern</button>
+      <button type="button" id="dEdit">Bearbeiten</button>
+      <button type="button" id="dDel">Löschen</button>
+    </div>
+    <button type="button" id="dClose" style="width:100%;margin-top:8px;background:none">Abbrechen</button>
+  </div>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const pad=n=>String(n).padStart(2,'0');
+const dayKey=t=>{const d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const fmtTime=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
+const fmtDay=t=>new Date(t).toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+const fmtFull=t=>fmtDay(t)+', '+fmtTime(t)+' Uhr';
+
+/* ---- Speicher: IndexedDB, sonst nur im Arbeitsspeicher ---- */
+let db=null,mem=[];
+function openDB(){return new Promise(res=>{try{const r=indexedDB.open('logbuch',1);r.onupgradeneeded=()=>r.result.createObjectStore('entries',{keyPath:'id'});r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>res()}catch(e){res()}})}
+function tx(mode,fn){return new Promise((res,rej)=>{try{const t=db.transaction('entries',mode);const s=t.objectStore('entries');const out=fn(s);t.oncomplete=()=>res(out&&out.result);t.onerror=()=>rej(t.error)}catch(e){rej(e)}})}
+async function all(){if(!db)return mem.slice();try{return await tx('readonly',s=>s.getAll())||[]}catch(e){return mem.slice()}}
+async function put(e){if(!db){mem=mem.filter(x=>x.id!==e.id);mem.push(e);return}try{await tx('readwrite',s=>s.put(e))}catch(err){mem=mem.filter(x=>x.id!==e.id);mem.push(e)}}
+async function del(id){mem=mem.filter(x=>x.id!==id);if(db){try{await tx('readwrite',s=>s.delete(id))}catch(e){}}}
+
+/* ---- Medien ---- */
+const MAXPX=1600,QUAL=.75,VIDWARN=60*1024*1024;
+function loadImg(blob){return new Promise((res,rej)=>{const u=URL.createObjectURL(blob);const i=new Image();i.onload=()=>{URL.revokeObjectURL(u);res(i)};i.onerror=()=>{URL.revokeObjectURL(u);rej()};i.src=u})}
+async function shrink(blob,rot=0){const i=await loadImg(blob);let w=i.naturalWidth,h=i.naturalHeight;const k=Math.min(1,MAXPX/Math.max(w,h));w=Math.round(w*k);h=Math.round(h*k);const c=document.createElement('canvas');const sw=rot%180!==0;c.width=sw?h:w;c.height=sw?w:h;const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(rot*Math.PI/180);x.drawImage(i,-w/2,-h/2,w,h);return await new Promise(r=>c.toBlob(b=>r(b||blob),'image/jpeg',QUAL))}
+async function toMedia(file){if(file.type.startsWith('image/')){let b=file;try{b=await shrink(file)}catch(e){}return{id:uid(),type:'image',blob:b}}if(file.type.startsWith('video/'))return{id:uid(),type:'video',blob:file,big:file.size>VIDWARN};if(file.type.startsWith('audio/'))return{id:uid(),type:'audio',blob:file};return null}
+const kb=n=>n>1048576?(n/1048576).toFixed(1).replace('.',',')+' MB':Math.round(n/1024)+' KB';
+let urls=[];const url=b=>{const u=URL.createObjectURL(b);urls.push(u);return u};
+function thumb(m){if(m.type==='audio')return `<div class="th au"><audio src="${url(m.blob)}" controls preload="metadata"></audio><span class="tag">Sprachmemo · ${kb(m.blob.size)}</span></div>`;return `<div class="th">${m.type==='image'?`<img src="${url(m.blob)}" alt="Foto">`:`<video src="${url(m.blob)}" muted playsinline preload="metadata"></video>`}<span class="tag">${m.type==='image'?'Foto':'Video'} · ${kb(m.blob.size)}</span></div>`}
+
+/* ---- Neuer Eintrag ---- */
+let newMedia=[];
+function renderNew(){$('nThumbs').innerHTML=newMedia.map(thumb).join('')}
+async function addFiles(files,target){for(const f of files){const m=await toMedia(f);if(m)target.push(m)}}
+$('bPhoto').onclick=()=>$('fPhoto').click();$('bVideo').onclick=()=>$('fVideo').click();$('bGal').onclick=()=>$('fGal').click();
+for(const id of['fPhoto','fVideo','fGal'])$(id).onchange=async e=>{await addFiles([...e.target.files],newMedia);e.target.value='';renderNew()};
+/* ---- Sprachmemo (funktioniert offline, Aufnahme bleibt auf dem Handy) ---- */
+let rec=null,recT=0,recTimer=null,recStream=null;
+const micLbl=t=>$('micLbl').textContent=t;
+async function startRec(){
+  if(!navigator.mediaDevices||!window.MediaRecorder){micLbl('Aufnahme wird von diesem Browser nicht unterstützt');return}
+  try{recStream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){micLbl('Kein Mikrofon-Zugriff. Bitte in Chrome erlauben.');return}
+  const type=['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(t=>MediaRecorder.isTypeSupported(t))||'';
+  const chunks=[];rec=new MediaRecorder(recStream,type?{mimeType:type,audioBitsPerSecond:32000}:{});
+  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  rec.onstop=()=>{recStream.getTracks().forEach(t=>t.stop());clearInterval(recTimer);$('bMic').setAttribute('aria-pressed','false');micLbl('Sprachmemo aufnehmen');
+    const b=new Blob(chunks,{type:rec.mimeType||'audio/webm'});if(b.size)newMedia.push({id:uid(),type:'audio',blob:b});rec=null;renderNew()};
+  rec.start(1000);recT=Date.now();$('bMic').setAttribute('aria-pressed','true');
+  const tick=()=>{const s=Math.floor((Date.now()-recT)/1000);micLbl('Stopp · '+Math.floor(s/60)+':'+pad(s%60))};tick();recTimer=setInterval(tick,500)}
+$('bMic').onclick=()=>{if(rec)rec.stop();else startRec()};
+
+$('bNext').onclick=()=>{if(rec){rec.stop();setTimeout(()=>$('bNext').click(),400);return}const t=$('nText').value.trim();if(!t&&!newMedia.length){$('nText').focus();return}
+  openDlg({id:null,created:Date.now(),text:t,area:$('nArea').value.trim(),status:'open',media:newMedia.slice(),synced:false},false)};
+
+/* ---- Dialog ---- */
+let draft=null,isEdit=false,delArm=false,repIdx=-1;
+function openDlg(e,editMode){draft={...e,media:e.media.slice()};isEdit=!!e.id;delArm=false;$('dDel').textContent='Löschen';$('dWarn').textContent='';
+  $('dh').textContent=isEdit?'Eintrag bearbeiten':'Eintrag prüfen';setMode(editMode);fillDlg();$('ov').classList.add('on');document.body.style.overflow='hidden'}
+function closeDlg(){$('ov').classList.remove('on');document.body.style.overflow='';draft=null}
+function setMode(ed){$('dlg').classList.toggle('edit',ed);$('dEdit').textContent=ed?'Vorschau':'Bearbeiten';if(ed){$('dText').value=draft.text;$('dArea').value=draft.area;setTimeout(()=>$('dText').focus(),50)}}
+function syncFields(){if($('dlg').classList.contains('edit')){draft.text=$('dText').value.trim();draft.area=$('dArea').value.trim()}}
+function fillDlg(){$('dStamp').textContent=fmtFull(draft.created);$('dPrev').textContent=draft.text||'(kein Text)';$('dAreaRo').textContent='Bereich: '+(draft.area||'nicht angegeben');
+  $('sOpen').setAttribute('aria-pressed',draft.status==='open');$('sDone').setAttribute('aria-pressed',draft.status==='done');
+  const ed=$('dlg').classList.contains('edit');
+  $('dMedia').innerHTML=draft.media.map((m,i)=>`<div class="mrow">${thumb(m)}<div class="mb">${ed?`${m.type==='image'?`<button type="button" data-a="rot" data-i="${i}">Drehen</button>`:''}<button type="button" data-a="rep" data-i="${i}">Austauschen</button><button type="button" data-a="rm" data-i="${i}">Entfernen</button>`:(m.big?'<span class="warn">Großes Video</span>':'')}</div></div>`).join('');
+  if(draft.media.some(m=>m.big))$('dWarn').textContent='Hinweis: Mindestens ein Video ist sehr groß. Kürzere Aufnahmen oder 720p in der Kamera-App sparen Speicher.'}
+$('dMedia').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i;syncFields();
+  if(b.dataset.a==='rm'){draft.media.splice(i,1);fillDlg()}
+  else if(b.dataset.a==='rep'){repIdx=i;$('fRep').click()}
+  else if(b.dataset.a==='rot'){b.disabled=true;try{draft.media[i]={...draft.media[i],blob:await shrink(draft.media[i].blob,90)}}catch(err){}fillDlg()}};
+$('fRep').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||repIdx<0)return;const m=await toMedia(f);if(m)draft.media[repIdx]=m;repIdx=-1;fillDlg()};
+$('dAdd').onclick=()=>$('fAdd').click();
+$('fAdd').onchange=async e=>{syncFields();await addFiles([...e.target.files],draft.media);e.target.value='';fillDlg()};
+$('sOpen').onclick=()=>{syncFields();draft.status='open';fillDlg()};$('sDone').onclick=()=>{syncFields();draft.status='done';fillDlg()};
+$('dEdit').onclick=()=>{syncFields();setMode(!$('dlg').classList.contains('edit'));fillDlg()};
+$('dClose').onclick=closeDlg;$('ov').onclick=e=>{if(e.target===$('ov'))closeDlg()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&draft)closeDlg()});
+$('dSave').onclick=async()=>{syncFields();if(!draft.text&&!draft.media.length){$('dWarn').textContent='Der Eintrag ist leer.';return}
+  const wasNew=!draft.id;const e={id:draft.id||uid(),created:draft.created,text:draft.text,area:draft.area,status:draft.status,media:draft.media.map(({big,...m})=>m),synced:false,changed:Date.now()};
+  await put(e);if(wasNew){$('nText').value='';$('nArea').value='';newMedia=[];renderNew()}closeDlg();render()};
+$('dDel').onclick=async()=>{if(!delArm){delArm=true;$('dDel').textContent='Wirklich?';return}
+  if(draft.id)await del(draft.id);else{$('nText').value='';newMedia=[];renderNew()}closeDlg();render()};
+
+/* ---- Liste ---- */
+let cache=[];
+async function render(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[];renderNew();
+  cache=(await all()).sort((a,b)=>b.created-a.created);
+  const areas=[...new Set(cache.map(e=>e.area).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'de'));
+  $('areas').innerHTML=areas.map(a=>`<option value="${esc(a)}">`).join('');
+  const fa=$('fArea').value;$('fArea').innerHTML='<option value="">Alle Bereiche</option>'+areas.map(a=>`<option value="${esc(a)}"${a===fa?' selected':''}>${esc(a)}</option>`).join('');
+  const q=$('q').value.trim().toLowerCase(),st=$('fStatus').value,dt=$('fDate').value;
+  const rows=cache.filter(e=>(!q||(e.text+' '+e.area).toLowerCase().includes(q))&&(!st||e.status===st)&&(!fa||e.area===fa)&&(!dt||dayKey(e.created)===dt));
+  let out='',last='';
+  for(const e of rows){const k=dayKey(e.created);if(k!==last){out+=`<h3>${esc(fmtDay(e.created))}</h3>`;last=k}
+    out+=`<article class="e${e.status==='done'?' done':''}"><div class="meta"><span class="time">${fmtTime(e.created)}</span>${e.area?`<span class="area">${esc(e.area)}</span>`:''}<span>${e.status==='done'?'Erledigt':'Offen'}</span>${e.synced?'':'<span class="sync">nicht hochgeladen</span>'}</div>
+    ${e.text?`<p>${esc(e.text)}</p>`:''}${e.media.length?`<div class="thumbs">${e.media.map(thumb).join('')}</div>`:''}
+    <div class="acts"><button type="button" data-t="${e.id}">${e.status==='done'?'Wieder offen':'Erledigt'}</button><button type="button" data-e="${e.id}">Bearbeiten</button></div></article>`}
+  $('list').innerHTML=out||`<div class="empty">${cache.length?'Keine Einträge zu diesem Filter.':'Noch keine Einträge. Leg oben los.'}</div>`;
+  $('queue').textContent=cache.filter(e=>!e.synced).length+' nicht hochgeladen';
+  try{const s=await navigator.storage.estimate();$('mem').textContent='Belegt: '+kb(s.usage||0)}catch(e){$('mem').textContent=db?'Speicher: Browser':'Nur Sitzung'}}
+$('list').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.t){const x=cache.find(y=>y.id===b.dataset.t);if(x){x.status=x.status==='done'?'open':'done';x.changed=Date.now();x.synced=false;await put(x);render()}}
+  if(b.dataset.e){const x=cache.find(y=>y.id===b.dataset.e);if(x)openDlg(x,true)}};
+for(const id of['q','fStatus','fArea','fDate'])$(id).addEventListener('input',render);
+
+/* ---- Netzstatus ---- */
+function net(){const on=navigator.onLine;$('net').textContent=on?'Online':'Offline';$('net').classList.toggle('off',!on)}
+addEventListener('online',net);addEventListener('offline',net);net();
+
+openDB().then(()=>{if(!db)$('mem').textContent='Nur Sitzung';render()});
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
+if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
+}
+</script>
+</body>
+</html>
