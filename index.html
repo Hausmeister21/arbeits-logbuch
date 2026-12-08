@@ -44,7 +44,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   <h1>Arbeits-Logbuch</h1>
   <div class="pills"><span class="pill" id="net">Online</span><span class="pill" id="queue">0 nicht hochgeladen</span><span class="pill" id="mem">Speicher …</span></div>
 </header>
-<p class="note">Testversion: Einträge bleiben nur auf diesem Handy. Das Hochladen zu Google Drive kommt im nächsten Schritt.</p>
+<p class="note">Version 6 · Testversion: Einträge bleiben nur auf diesem Handy. Das Hochladen zu Google Drive kommt im nächsten Schritt.</p>
 
 <style>
 .new{background:var(--card);border-radius:16px;padding:16px;border-top:6px solid var(--acc)}
@@ -327,7 +327,8 @@ $('fReset').onclick=()=>{for(const id of['q','fStatus','fMedia','fArea','fRange'
 const norm=t=>String(t||'').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').normalize('NFD').replace(/[̀-ͯ]/g,'');
 const STOP=new Set(('der die das den dem des ein eine einen einem einer eines und oder auch noch nur von vom im in ins mit zum zur am an auf aus bei beim fuer ich mir mich mein meine meinen meiner du dir mal bitte was wo wie welche welcher welches alle alles allem etwas es gibt '+
   'eintrag eintraege nach ueber unter da dort hier dann so ja nein nicht kein keine '+
-  'such suche suchen sucht finde finden find zeig zeige zeigen hol hole raus heraus hervor gib liste anzeigen '+
+  'such suche suchen sucht finde finden find zeig zeige zeigen hol hole raus heraus hervor gib liste anzeigen heraussuchen raussuchen rauszusuchen herauszusuchen aussuchen bringen nennen '+
+  'kannst koenntest kannste wuerdest wuerde koennte bitte danke hey hallo moin sag sagen '+
   'habe hab hatte haben hast hat ist war waren sind sein wurde wurden worden werden kann koennen moechte will '+
   'gemacht hochgeladen geladen aufgenommen gespeichert eingetragen gesagt erwaehnt erzaehlt gesprochen notiert geschrieben fotografiert gefilmt drin drauf dabei datei dateien sache sachen ding dinge').split(' '));
 /* Medienart auch aus umgangssprachlichen Wörtern erkennen: Bilddatei, Fotos, Handyvideo, Sprachaufnahme ... */
