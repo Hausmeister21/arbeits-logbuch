@@ -1,5 +1,5 @@
 // Service Worker: hält die App-Dateien auf dem Handy, damit sie ohne Netz startet.
-const CACHE = 'logbuch-v2';
+const CACHE = 'logbuch-v3';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

@@ -98,7 +98,10 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
 </section>
 
 <style>
-.filters{margin:26px 0 12px;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px}
+.filters{margin:26px 0 12px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.filters .qrow{grid-column:1/-1}
+.fbar{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.fbar button{min-height:40px;font-size:14px}
 .filters .full{grid-column:1/-1}
 .qrow{display:flex;gap:6px}.qrow input{flex:1}.qrow button{flex:none;width:52px;padding:0;font-size:20px}
 .qrow button[aria-pressed=true]{background:var(--acc);border-color:var(--acc)}
@@ -119,11 +122,13 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
 </style>
 <section aria-label="Einträge">
   <div class="filters">
-    <div class="qrow"><input id="q" type="search" placeholder="Suchen …" aria-label="Suchen"><button type="button" id="qMic" aria-label="Per Sprache suchen" aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
-    <select id="fStatus" aria-label="Status"><option value="">Alle</option><option value="open">Offen</option><option value="done">Erledigt</option></select>
+    <div class="qrow"><input id="q" type="search" placeholder="Suchen, z. B. Foto Heizung gestern" aria-label="Suchen"><button type="button" id="qMic" aria-label="Per Sprache suchen" aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
+    <select id="fStatus" aria-label="Status"><option value="">Jeder Status</option><option value="open">Offen</option><option value="done">Erledigt</option></select>
+    <select id="fMedia" aria-label="Medien"><option value="">Alle Medien</option><option value="image">Mit Foto</option><option value="video">Mit Video</option><option value="audio">Mit Sprachmemo</option><option value="none">Ohne Medien</option></select>
     <select id="fArea" aria-label="Bereich"><option value="">Alle Bereiche</option></select>
-    <input id="fDate" type="date" aria-label="Datum">
-    <p class="qhint" id="qHint" role="status"></p>
+    <select id="fRange" aria-label="Zeitraum"><option value="">Alle Tage</option><option value="today">Heute</option><option value="yesterday">Gestern</option><option value="week">Diese Woche</option><option value="lastweek">Letzte Woche</option><option value="7">Letzte 7 Tage</option><option value="month">Dieser Monat</option><option value="lastmonth">Letzter Monat</option></select>
+    <input id="fDate" type="date" aria-label="Bestimmtes Datum">
+    <div class="fbar"><p class="qhint" id="qHint" role="status"></p><button type="button" id="fReset">Filter zurücksetzen</button></div>
   </div>
   <div class="list" id="list"></div>
 </section>
@@ -290,8 +295,15 @@ async function render(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[];renderNe
   const areas=[...new Set(cache.map(e=>e.area).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'de'));
   $('areas').innerHTML=areas.map(a=>`<option value="${esc(a)}">`).join('');
   const fa=$('fArea').value;$('fArea').innerHTML='<option value="">Alle Bereiche</option>'+areas.map(a=>`<option value="${esc(a)}"${a===fa?' selected':''}>${esc(a)}</option>`).join('');
-  const q=$('q').value.trim().toLowerCase(),st=$('fStatus').value,dt=$('fDate').value;
-  const rows=cache.filter(e=>(!q||(e.text+' '+e.area).toLowerCase().includes(q))&&(!st||e.status===st)&&(!fa||e.area===fa)&&(!dt||dayKey(e.created)===dt));
+  const P=parseQuery($('q').value);
+  const st=P.status||$('fStatus').value,md=P.media||$('fMedia').value,rg=P.range||$('fRange').value,dt=$('fDate').value;
+  let rows=cache.filter(e=>(!st||e.status===st)&&(!fa||e.area===fa)&&(!dt||dayKey(e.created)===dt)&&inRange(e.created,rg)&&hasMedia(e,md)&&matchWords(e,P.words));
+  if(P.nth){const asc=rows.slice().sort((a,b)=>a.created-b.created);const pick=P.nth==='last'?asc[asc.length-1]:asc[P.nth-1];rows=pick?[pick]:[]}
+  const parts=[];if(P.media)parts.push({image:'mit Foto',video:'mit Video',audio:'mit Sprachmemo'}[P.media]);if(P.status)parts.push(P.status==='open'?'offen':'erledigt');
+  if(P.range)parts.push($('fRange').querySelector(`option[value="${P.range}"]`).textContent.toLowerCase());if(P.nth)parts.push(P.nth==='last'?'der neueste':'der '+P.nth+'.');if(P.words.length)parts.push('Wörter: '+P.words.join(', '));
+  const active=$('q').value.trim()||st||md||rg||dt||fa;
+  if(!sr)$('qHint').textContent=active?rows.length+(rows.length===1?' Treffer':' Treffer')+(parts.length?' · erkannt: '+parts.join(' · '):''):'';
+  $('fReset').style.visibility=active?'visible':'hidden';
   let out='',last='';
   for(const e of rows){const k=dayKey(e.created);if(k!==last){out+=`<h3>${esc(fmtDay(e.created))}</h3>`;last=k}
     out+=`<article class="e${e.status==='done'?' done':''}"><div class="meta"><span class="time">${fmtTime(e.created)}</span>${e.area?`<span class="area">${esc(e.area)}</span>`:''}<span>${e.status==='done'?'Erledigt':'Offen'}</span>${e.synced?'':'<span class="sync">nicht hochgeladen</span>'}</div>
@@ -303,7 +315,30 @@ async function render(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[];renderNe
 $('list').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.t){const x=cache.find(y=>y.id===b.dataset.t);if(x){x.status=x.status==='done'?'open':'done';x.changed=Date.now();x.synced=false;await put(x);render()}}
   if(b.dataset.e){const x=cache.find(y=>y.id===b.dataset.e);if(x)openDlg(x,true)}};
-for(const id of['q','fStatus','fArea','fDate'])$(id).addEventListener('input',render);
+for(const id of['q','fStatus','fMedia','fArea','fRange','fDate'])$(id).addEventListener('input',render);
+$('fReset').onclick=()=>{for(const id of['q','fStatus','fMedia','fArea','fRange','fDate'])$(id).value='';render()};
+
+/* ---- Tolerante Suche: Wortteile, Tippfehler, Umlaute, Schlüsselwörter ---- */
+const norm=t=>String(t||'').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').normalize('NFD').replace(/[̀-ͯ]/g,'');
+const STOP=new Set('der die das den dem des ein eine einen einem einer und oder von vom im in mit zum zur am an auf aus bei fuer ich mir mich mein meine zeig zeige such suche finde mal bitte was wo wie welche welcher welches alle eintrag eintraege nach ueber unter'.split(' '));
+const KEY={foto:'m:image',fotos:'m:image',bild:'m:image',bilder:'m:image',photo:'m:image',video:'m:video',videos:'m:video',film:'m:video',memo:'m:audio',memos:'m:audio',sprachmemo:'m:audio',sprachmemos:'m:audio',sprachnachricht:'m:audio',aufnahme:'m:audio',audio:'m:audio',
+  offen:'s:open',offene:'s:open',offenen:'s:open',todo:'s:open',erledigt:'s:done',erledigte:'s:done',fertig:'s:done',
+  heute:'r:today',gestern:'r:yesterday'};
+const ORD={erste:1,ersten:1,erstes:1,zweite:2,zweiten:2,zweites:2,dritte:3,dritten:3,drittes:3,vierte:4,vierten:4,fuenfte:5,fuenften:5,sechste:6,siebte:7,achte:8,neunte:9,zehnte:10,aelteste:1,aeltesten:1,letzte:'last',letzten:'last',letztes:'last',neueste:'last',neuesten:'last',juengste:'last'};
+function parseQuery(raw){let t=' '+norm(raw).replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ')+' ';const P={words:[]};
+  const phr=[[' letzte woche ','lastweek'],[' letzten woche ','lastweek'],[' vorige woche ','lastweek'],[' diese woche ','week'],[' dieser woche ','week'],[' letzter monat ','lastmonth'],[' letzten monat ','lastmonth'],[' diesen monat ','month'],[' dieser monat ','month'],[' letzte 7 tage ','7'],[' letzten 7 tage ','7'],[' letzten sieben tage ','7']];
+  for(const[k,v]of phr)if(t.includes(k)){P.range=v;t=t.replace(k,' ')}
+  for(const w of t.trim().split(' ')){if(!w)continue;const k=KEY[w];if(k){const[a,b]=k.split(':');if(a==='m')P.media=b;else if(a==='s')P.status=b;else P.range=b;continue}
+    if(ORD[w]!==undefined){P.nth=ORD[w];continue}if(/^\d+\.?$/.test(w)&&w.endsWith('.')){P.nth=+w.slice(0,-1);continue}if(STOP.has(w)||w.length<2)continue;P.words.push(w)}
+  return P}
+function lev(a,b){if(Math.abs(a.length-b.length)>2)return 9;const d=[];for(let i=0;i<=a.length;i++){d[i]=[i];for(let j=1;j<=b.length;j++)d[i][j]=i?Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1)):j}return d[a.length][b.length]}
+function wordHit(q,words,full){if(full.includes(q))return true;for(const w of words){if(q.length>=4&&lev(q,w.slice(0,q.length))<=1)return true;if(q.length>=7&&lev(q,w)<=2)return true}return false}
+function matchWords(e,qs){if(!qs.length)return true;const full=norm(e.text+' '+e.area);const words=full.split(/[^a-z0-9]+/).filter(Boolean);return qs.every(q=>wordHit(q,words,full))}
+function hasMedia(e,m){if(!m)return true;if(m==='none')return!e.media.length;return e.media.some(x=>x.type===m)}
+function startOfDay(d){const x=new Date(d);x.setHours(0,0,0,0);return x.getTime()}
+function inRange(t,r){if(!r)return true;const now=new Date(),day=86400000,today=startOfDay(now);const wd=(now.getDay()+6)%7,wk=today-wd*day;
+  const m0=new Date(now.getFullYear(),now.getMonth(),1).getTime(),lm0=new Date(now.getFullYear(),now.getMonth()-1,1).getTime();
+  switch(r){case'today':return t>=today;case'yesterday':return t>=today-day&&t<today;case'week':return t>=wk;case'lastweek':return t>=wk-7*day&&t<wk;case'7':return t>=today-6*day;case'month':return t>=m0;case'lastmonth':return t>=lm0&&t<m0}return true}
 
 /* ---- Sprachsuche: wandelt Gesprochenes in Suchtext um ---- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let sr=null;
@@ -314,7 +349,7 @@ $('qMic').onclick=()=>{const hint=t=>$('qHint').textContent=t||'';
   sr=new SR();sr.lang='de-DE';sr.interimResults=true;sr.maxAlternatives=1;
   sr.onresult=e=>{let t='';for(const r of e.results)t+=r[0].transcript;$('q').value=t.trim();render()};
   sr.onerror=e=>{hint(e.error==='network'?'Sprachsuche braucht gerade Netz. Ohne Netz: Mikrofon-Taste der Tastatur nutzen.':e.error==='not-allowed'?'Kein Mikrofon-Zugriff. Bitte in Chrome erlauben.':e.error==='no-speech'?'Nichts verstanden. Noch mal versuchen.':'Sprachsuche hat nicht geklappt ('+e.error+').')};
-  sr.onend=()=>{sr=null;$('qMic').setAttribute('aria-pressed','false');if($('qHint').textContent==='Sprich jetzt …')hint('')};
+  sr.onend=()=>{sr=null;$('qMic').setAttribute('aria-pressed','false');if($('qHint').textContent==='Sprich jetzt …')hint('');render()};
   try{sr.start();$('qMic').setAttribute('aria-pressed','true');hint('Sprich jetzt …')}catch(err){sr=null;hint('Sprachsuche konnte nicht starten.')}};
 
 /* ---- Fehleranzeige, damit nichts still hängen bleibt ---- */
