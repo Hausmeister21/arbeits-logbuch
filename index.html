@@ -44,7 +44,14 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   <h1>Arbeits-Logbuch</h1>
   <div class="pills"><span class="pill" id="net">Online</span><span class="pill" id="queue">0 nicht hochgeladen</span><span class="pill" id="mem">Speicher …</span></div>
 </header>
-<p class="note">Version 10 · Testversion: Einträge bleiben auf diesem Handy, bis du sie exportierst. Das Hochladen zu Google Drive kommt im nächsten Schritt.</p>
+<p class="note">Version 11 · Testversion: Einträge bleiben auf diesem Handy, bis du sie exportierst. Das Hochladen zu Google Drive kommt im nächsten Schritt.</p>
+
+<style>
+.talk{display:flex;align-items:center;justify-content:center;min-height:84px;border-radius:16px;background:var(--acc);color:#fff;font-weight:800;font-size:22px;text-decoration:none;text-align:center;padding:10px 16px}
+.talk:focus-visible{outline:3px solid var(--ink);outline-offset:2px}.talk.off{background:var(--card);color:var(--mute);border:1px solid var(--line)}
+</style>
+<a class="talk" id="talk" href="https://claude.ai/artifact/EsbSD6RTuuRqcsbgvy7w41" target="_blank" rel="noopener">Mit Claude sprechen</a>
+<p class="hint" id="talkHint" role="status">Öffnet die Sprechseite in Chrome. Braucht Netz.</p>
 
 <style>
 .new{background:var(--card);border-radius:16px;padding:16px;border-top:6px solid var(--acc)}
@@ -452,7 +459,10 @@ $('bExp').onclick=async()=>{const b=$('bExp'),hint=t=>$('expHint').textContent=t
   catch(err){hint('Export hat nicht geklappt.');showErr(err)}finally{b.disabled=false}};
 
 /* ---- Netzstatus ---- */
-function net(){const on=navigator.onLine;$('net').textContent=on?'Online':'Offline';$('net').classList.toggle('off',!on)}
+/* Auf Android ausdrücklich Chrome verlangen: In der Claude-App fehlt der Sprechknopf. */
+if(/Android/i.test(navigator.userAgent)){const u=$('talk').href;$('talk').removeAttribute('target');$('talk').href='intent://'+u.slice(8)+'#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url='+encodeURIComponent(u)+';end'}
+$('talk').onclick=e=>{if(!navigator.onLine){e.preventDefault();$('talkHint').textContent='Gerade kein Netz. Nimm den Eintrag unten auf, er bleibt auf dem Handy.'}};
+function net(){const on=navigator.onLine;$('talk').classList.toggle('off',!on);$('talkHint').textContent=on?'Öffnet die Sprechseite in Chrome. Braucht Netz.':'Kein Netz: Nimm den Eintrag unten auf.';$('net').textContent=on?'Online':'Offline';$('net').classList.toggle('off',!on)}
 addEventListener('online',net);addEventListener('offline',net);net();
 
 openDB().then(async()=>{if(!db)$('mem').textContent='Nur Sitzung';await cleanOrphans();render()});
