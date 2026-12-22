@@ -44,7 +44,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   <h1>Arbeits-Logbuch</h1>
   <div class="pills"><span class="pill" id="net">Online</span><span class="pill" id="queue">0 offen</span><span class="pill" id="mem">Speicher …</span></div>
 </header>
-<p class="note">Version 19 · <span id="gState">Alles bleibt auf diesem Handy.</span></p>
+<p class="note">Version 20 · <span id="gState">Alles bleibt auf diesem Handy.</span></p>
 
 <style>
 .voice{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;padding:14px 0 22px}
@@ -476,7 +476,7 @@ $('vwStage').onclick=e=>{if(e.target===$('vwStage'))closeView()};
 /* ---- Sprechen: speichern, suchen, vorlesen. Alles auf dem Handy, nur die Spracherkennung braucht Netz. ---- */
 let vSR=null,vOn=false,vLast=null,vMiss=0,vSay=0;
 const vReply=t=>{$('vReply').textContent=t},vHeard=t=>{$('vHeard').textContent=t||''};
-let vMode='save',vGot=false,vBuf='',vCur='',vQuiet=0;const VPAUSE=20000;
+let vMode='save',vGot=false,vBuf='',vCur='',vQuiet=0,vTick=0;const VPAUSE=20000;
 /* Beschriftet den benutzten Knopf; t leer = beide in Ruhe */
 const vBtn=(t,on)=>{const a=vMode==='ask'?'ask':'talk';for(const[b,x]of[['talk','Eintragen'],['ask','Fragen']]){$(b+'Lbl').textContent=b===a&&t?t:x;$(b).setAttribute('aria-pressed',b===a&&!!on)}};
 let vUrls=[];
@@ -495,15 +495,29 @@ async function vMemoEnd(){await stopRec();if(vMemo){const m=vMemo;vMemo=null;awa
 const vJoin=(a,b)=>(a+' '+b).trim();
 async function vFinish(){const t=vJoin(vBuf,vCur);const on=vOn&&vMode==='save';if(!on)return false;vStop();if(!t){vActs([]);vHeard('');vReply('Nichts gespeichert.');return false}vGot=true;vHeard(t);
   try{await vHandle(t)}catch(e){showErr(e);vReply('Speichern hat nicht geklappt. Gehört habe ich: '+t)}return true}
+const vEnde=t=>/^(fertig|speichern|abspeichern|das wars|stopp?)$/.test(norm(t).replace(/[^a-z0-9 ]+/g,' ').trim());
+/* Android meldet im Dauermodus denselben Satz oft mehrfach und wachsend. Daraus wird hier jedes Stück genau einmal. */
+function vSegs(res){const out=[],k=t=>norm(t).replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
+  for(const q of res){const t=q[0].transcript.trim(),n=k(t),f=q.isFinal;if(!n)continue;
+    const all=out.map(y=>y.n).join(' '),l=out[out.length-1];
+    if(l){if((n+' ').startsWith(all+' ')){out.length=0;out.push({t,n,f});continue}
+      if((n+' ').startsWith(l.n+' ')){out[out.length-1]={t,n,f};continue}
+      if((l.n+' ').startsWith(n+' ')||(' '+all).endsWith(' '+n)&&n.includes(' ')){if(f)l.f=true;continue}}
+    out.push({t,n,f})}
+  return out}
 function vPart(txt,err){/* ein Stück beim Eintragen ist zu Ende */
   if(txt){vCur='';const n=norm(txt).replace(/[^a-z0-9 ]+/g,' ').trim();
-    if(/^(fertig|speichern|abspeichern|das wars|stopp?)$/.test(n)){vFinish();return}
+    if(vEnde(txt)){vFinish();return}
     vBuf=vJoin(vBuf,txt);vHeard(vBuf);vQuiet=Date.now();
     if(vBuf===txt&&/^(das )?(rueckgaengig|loesche? das( wieder)?|vergiss das)$/.test(n)){vFinish();return}
   }else if(Date.now()-vQuiet>VPAUSE){vBuf?vFinish():(vStop(),vActs([]),vReply('Ich habe nichts gehört. Tippe noch mal und sprich los.'));return}
   setTimeout(()=>vListen(),err==='aborted'?400:0)}
-function vListen(){if(!vOn||vSR)return;const S=window.SpeechRecognition||window.webkitSpeechRecognition;const x=new S();x.lang='de-DE';x.interimResults=true;x.continuous=false;let txt='',err='';
-  x.onresult=e=>{let t='';for(const q of e.results){const p=q[0].transcript.trim();if(!p||t.toLowerCase().endsWith(p.toLowerCase()))continue;t=p.toLowerCase().startsWith(t.toLowerCase())?p:t+' '+p}txt=t.trim();if(vMode==='save'){vCur=txt;vQuiet=Date.now();vHeard(vJoin(vBuf,txt))}else vHeard(txt)};
+function vListen(){if(!vOn||vSR)return;const S=window.SpeechRecognition||window.webkitSpeechRecognition;const x=new S();x.lang='de-DE';x.interimResults=true;x.continuous=vMode==='save';let txt='',err='';
+  x.onresult=e=>{if(vSR!==x)return;const seg=vSegs(e.results);txt=seg.map(y=>y.t).join(' ');
+    if(vMode!=='save'){vHeard(txt);return}
+    vQuiet=Date.now();const l=seg[seg.length-1];
+    if(l&&l.f&&seg.length>1&&vEnde(l.t)){vCur=seg.slice(0,-1).map(y=>y.t).join(' ');vFinish();return}
+    vCur=txt;vHeard(vJoin(vBuf,txt))};
   x.onerror=e=>{err=e.error};
   x.onend=()=>{if(vSR!==x)return;vSR=null;
     const hart=['network','service-not-allowed','language-not-supported','not-allowed','audio-capture'].includes(err);
@@ -518,7 +532,7 @@ const vTap=mode=>{if(rec){if(recCtx===ctxTalk)vMemoEnd().catch(showErr);else vRe
   if(vOn){if(vMode==='save'){const f=vFinish();if(mode==='save')return;f.then(()=>vTap(mode));return}const same=vMode===mode;vStop();vHeard('');if(same)return}vMode=mode;vActs([]);if(!vPend.length)vPics([]);if(sr)sr.stop();vSay++;try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}
   if(mode==='ask'&&(!navigator.onLine||!(window.SpeechRecognition||window.webkitSpeechRecognition))){vReply('Fragen per Sprache geht gerade nicht'+(navigator.onLine?'.':', weil Netz fehlt.')+' Du kannst unter „Einträge ansehen“ tippen und suchen.');return}
   if(!navigator.onLine)return vMemoStart('Kein Netz.');if(!(window.SpeechRecognition||window.webkitSpeechRecognition))return vMemoStart('Spracherkennung fehlt hier.');vGot=false;vOn=true;vHeard('');vReply(mode==='ask'?'Was willst du wissen?':'Erzähl in Ruhe, Pausen sind okay. Tippe auf Fertig, dann speichere ich.');
-  if(mode==='save'){vBuf=vCur='';vQuiet=Date.now();vActs([['Verwerfen',()=>{vActs([]);vHeard('');vReply('Verworfen, nichts gespeichert.')}]])}vListen()};
+  if(mode==='save'){vBuf=vCur='';vQuiet=Date.now();clearInterval(vTick);vTick=setInterval(()=>{if(!vOn||vMode!=='save'){clearInterval(vTick);return}if(Date.now()-vQuiet>VPAUSE&&vJoin(vBuf,vCur)){clearInterval(vTick);vFinish()}},1000);vActs([['Verwerfen',()=>{vActs([]);vHeard('');vReply('Verworfen, nichts gespeichert.')}]])}vListen()};
 $('talk').onclick=()=>vTap('save');$('ask').onclick=()=>vTap('ask');
 const vGo=t=>{vReply(t);vBtn(vOn?(vMode==='ask'?'Ich antworte':'Gespeichert'):'',false);vSpeak(t,()=>vListen())};
 
