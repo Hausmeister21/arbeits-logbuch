@@ -44,7 +44,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   <h1>Arbeits-Logbuch</h1>
   <div class="pills"><span class="pill" id="net">Online</span><span class="pill" id="queue">0 nicht hochgeladen</span><span class="pill" id="mem">Speicher …</span></div>
 </header>
-<p class="note">Version 9 · Testversion: Einträge bleiben nur auf diesem Handy. Das Hochladen zu Google Drive kommt im nächsten Schritt.</p>
+<p class="note">Version 10 · Testversion: Einträge bleiben auf diesem Handy, bis du sie exportierst. Das Hochladen zu Google Drive kommt im nächsten Schritt.</p>
 
 <style>
 .new{background:var(--card);border-radius:16px;padding:16px;border-top:6px solid var(--acc)}
@@ -141,6 +141,8 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
     <div class="fbar"><p class="qhint" id="qHint" role="status"></p><button type="button" id="fReset">Filter zurücksetzen</button></div>
   </div>
   <div class="list" id="list"></div>
+  <button type="button" id="bExp" style="width:100%;margin-top:20px">Für Claude exportieren</button>
+  <p class="hint" id="expHint" role="status">Erstellt eine Datei mit Texten und Fotos. Videos und Sprachmemos bleiben auf dem Handy.</p>
 </section>
 </div>
 
@@ -435,6 +437,19 @@ document.addEventListener('click',e=>{const t=e.target.closest('.th[data-src]');
 document.addEventListener('keydown',e=>{const t=e.target.closest&&e.target.closest('.th[data-src]');if(t&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openView(t.dataset.src,t.dataset.kind)}});
 $('vwClose').onclick=closeView;
 $('vwStage').onclick=e=>{if(e.target===$('vwStage'))closeView()};
+
+/* ---- Export für den Claude-Speicher: Texte und Fotos als eine Datei ---- */
+const dataUrl=b=>new Promise((res,rej)=>{const f=new FileReader();f.onload=()=>res(f.result);f.onerror=()=>rej(f.error);f.readAsDataURL(b)});
+$('bExp').onclick=async()=>{const b=$('bExp'),hint=t=>$('expHint').textContent=t;b.disabled=true;
+  try{const list=await all();if(!list.length){hint('Noch keine Einträge zum Exportieren.');return}
+    const parts=['{"format":"arbeits-logbuch","v":1,"exported":'+Date.now()+',"entries":['];let n=0,miss=0;
+    for(const e of list){hint('Exportiere '+(++n)+' von '+list.length+' …');const media=[];
+      for(const m of e.media){const o={id:m.id,type:m.type};if(m.type==='image'){const x=m.blob||await getBlob(m.id);if(x)o.data=await dataUrl(x);else miss++}media.push(o)}
+      parts.push((n>1?',':'')+JSON.stringify({id:e.id,created:e.created,changed:e.changed||e.created,text:e.text,area:e.area,status:e.status,media}))}
+    parts.push(']}');const file=new Blob(parts,{type:'application/json'}),u=URL.createObjectURL(file),a=document.createElement('a');
+    a.href=u;a.download='arbeits-logbuch-'+dayKey(Date.now())+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
+    hint(list.length+' Einträge exportiert ('+kb(file.size)+'). Die Datei liegt im Ordner Downloads.'+(miss?' '+miss+' Fotos fehlten.':''))}
+  catch(err){hint('Export hat nicht geklappt.');showErr(err)}finally{b.disabled=false}};
 
 /* ---- Netzstatus ---- */
 function net(){const on=navigator.onLine;$('net').textContent=on?'Online':'Offline';$('net').classList.toggle('off',!on)}
