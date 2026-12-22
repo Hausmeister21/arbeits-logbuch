@@ -42,16 +42,27 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
 </style>
 <header class="top">
   <h1>Arbeits-Logbuch</h1>
-  <div class="pills"><span class="pill" id="net">Online</span><span class="pill" id="queue">0 nicht hochgeladen</span><span class="pill" id="mem">Speicher …</span></div>
+  <div class="pills"><span class="pill" id="net">Online</span><span class="pill" id="queue">0 offen</span><span class="pill" id="mem">Speicher …</span></div>
 </header>
-<p class="note">Version 12 · Testversion: Einträge bleiben auf diesem Handy, bis du sie exportierst. Das Hochladen zu Google Drive kommt im nächsten Schritt.</p>
+<p class="note">Version 13 · Alles bleibt auf diesem Handy.</p>
 
 <style>
-.talk{display:flex;align-items:center;justify-content:center;min-height:84px;border-radius:16px;background:var(--acc);color:#fff;font-weight:800;font-size:22px;text-decoration:none;text-align:center;padding:10px 16px}
-.talk:focus-visible{outline:3px solid var(--ink);outline-offset:2px}.talk.off{background:var(--card);color:var(--mute);border:1px solid var(--line)}
+.voice{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;padding:14px 0 22px}
+#talk{width:min(62vw,240px);aspect-ratio:1;border-radius:50%;border:0;background:var(--acc);color:#fff;font-size:26px;line-height:1.2;padding:18px}
+#talk[aria-pressed=true]{background:var(--ok);animation:ring 1.6s infinite}@keyframes ring{50%{box-shadow:0 0 0 18px var(--ok-bg)}}
+#vReply{font-size:21px;line-height:1.35;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}#vHeard{margin:0;color:var(--mute);overflow-wrap:anywhere}
+.voice .row{width:100%;margin:0}.voice .thumbs{margin:0;justify-content:center;width:100%}[hidden]{display:none!important}
+.fold{border-top:1px solid var(--line)}.fold>summary{min-height:52px;padding:14px 0;font-weight:800;font-size:18px;cursor:pointer}
 </style>
-<a class="talk" id="talk" href="https://claude.ai/artifact/EsbSD6RTuuRqcsbgvy7w41" target="_blank" rel="noopener">Mit Claude sprechen</a>
-<p class="hint" id="talkHint" role="status">Öffnet die Sprechseite in Chrome. Braucht Netz.</p>
+<section class="voice" aria-label="Sprechen">
+  <button type="button" id="talk" aria-pressed="false"><span id="talkLbl">Sprechen</span></button>
+  <p id="vReply" role="status">Erzähl, was du gemacht hast, oder frag mich etwas.</p>
+  <p id="vHeard"></p>
+  <div class="thumbs" id="vPics"></div>
+  <div class="row" id="vActs"></div>
+  <div class="row"><button type="button" id="vShot">Foto</button><button type="button" id="vFilm">Video</button><button type="button" id="vGal">Galerie</button></div>
+  <input type="file" id="vfShot" accept="image/*" capture="environment" hidden><input type="file" id="vfFilm" accept="video/*" capture="environment" hidden><input type="file" id="vfGal" accept="image/*,video/*" multiple hidden>
+</section>
 
 <style>
 .new{background:var(--card);border-radius:16px;padding:16px;border-top:6px solid var(--acc)}
@@ -85,6 +96,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
 .th.au{width:auto;flex:1 1 240px;height:auto;background:var(--bg);padding:8px 8px 26px}
 .th.au audio{width:100%;height:40px;display:block}
 </style>
+<details class="fold" id="hand"><summary>Von Hand eintragen</summary>
 <section class="new" aria-labelledby="nh">
   <h2 id="nh">Neuer Eintrag</h2>
   <label for="nText" class="hint" style="display:block;margin-top:0">Was hast du gemacht oder was steht an?</label>
@@ -107,10 +119,10 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   <div class="thumbs" id="nThumbs"></div>
   <p class="warn" id="nStatus" role="status"></p>
   <button type="button" class="pri big" id="bNext">Weiter zur Bestätigung</button>
-</section>
+</section></details>
 
 <style>
-.filters{margin:26px 0 12px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.filters{margin:4px 0 12px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .filters .qrow{grid-column:1/-1}
 .fbar{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .fbar button{min-height:40px;font-size:14px}
@@ -137,6 +149,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
 .e .acts button{min-height:44px;font-size:15px}
 .empty{text-align:center;color:var(--mute);padding:30px 10px}
 </style>
+<details class="fold" id="book"><summary>Einträge ansehen</summary>
 <section aria-label="Einträge">
   <div class="filters">
     <div class="qrow"><input id="q" type="search" placeholder="Suchen, z. B. Foto Heizung gestern" aria-label="Suchen"><button type="button" id="qMic" aria-label="Per Sprache suchen" aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
@@ -148,9 +161,9 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
     <div class="fbar"><p class="qhint" id="qHint" role="status"></p><button type="button" id="fReset">Filter zurücksetzen</button></div>
   </div>
   <div class="list" id="list"></div>
-  <button type="button" id="bExp" style="width:100%;margin-top:20px">Für Claude exportieren</button>
-  <p class="hint" id="expHint" role="status">Erstellt eine Datei mit Texten und Fotos. Videos und Sprachmemos bleiben auf dem Handy.</p>
-</section>
+  <button type="button" id="bExp" style="width:100%;margin-top:20px">Sicherung erstellen</button>
+  <p class="hint" id="expHint" role="status">Erstellt eine Datei mit Texten und Fotos. Videos und Sprachmemos sind nicht enthalten.</p>
+</section></details>
 </div>
 
 <style>
@@ -230,7 +243,7 @@ const delBlob=async id=>{try{await tx('readwrite',s=>s.delete(id),'media')}catch
 async function stash(m){if(!db){m.blob=new Blob([await m.blob.arrayBuffer()],{type:m.blob.type});return m}
   await putBlob(m.id,m.blob);const b=await getBlob(m.id);if(!b)throw new Error('Datei konnte nicht gespeichert werden');m.blob=b;m.size=b.size;m.stored=true;return m}
 async function hydrate(list){if(!db)return;for(const e of list)for(const m of e.media)if(m.stored&&!m.blob){m.blob=await getBlob(m.id);if(!m.blob)m.missing=true}}
-async function cleanOrphans(){if(!db)return;try{const ents=await all();const used=new Set();ents.forEach(e=>e.media.forEach(m=>used.add(m.id)));newMedia.forEach(m=>used.add(m.id));
+async function cleanOrphans(){if(!db)return;try{const ents=await all();const used=new Set();ents.forEach(e=>e.media.forEach(m=>used.add(m.id)));newMedia.forEach(m=>used.add(m.id));vPend.forEach(m=>used.add(m.id));
   const keys=await tx('readonly',s=>s.getAllKeys(),'media')||[];for(const k of keys)if(!used.has(k))await delBlob(k)}catch(e){}}
 
 /* ---- Medien ---- */
@@ -245,7 +258,7 @@ let urls=[];const url=b=>{const u=URL.createObjectURL(b);urls.push(u);return u};
 function thumb(m){if(!m.blob)return `<div class="th"><span class="tag">Datei fehlt</span></div>`;if(m.type==='audio')return `<div class="th au"><audio src="${url(m.blob)}" controls preload="metadata"></audio><span class="tag">Sprachmemo · ${kb(m.blob.size)}</span></div>`;const u=url(m.blob);return `<div class="th" role="button" tabindex="0" aria-label="${m.type==='image'?'Foto':'Video'} groß anzeigen" data-src="${u}" data-kind="${m.type}">${m.type==='image'?`<img src="${u}" alt="">`:`<span class="play">▶</span>`}<span class="tag">${m.type==='image'?'Foto':'Video'} · ${kb(m.blob.size)}</span></div>`}
 
 /* ---- Neuer Eintrag ---- */
-let newMedia=[];
+let newMedia=[],vPend=[];
 function renderNew(){$('nThumbs').innerHTML=newMedia.map(thumb).join('')}
 const nStat=t=>{$('nStatus').textContent=t||''};
 async function addFiles(files,target){for(const f of files){try{nStat((f.type.startsWith('video/')?'Video':'Datei')+' wird übernommen …');const m=await toMedia(f);if(m)target.push(m);nStat('')}catch(err){nStat(err&&err.message?err.message:'Datei konnte nicht übernommen werden.');showErr(err)}}}
@@ -367,11 +380,11 @@ async function render(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[];renderNe
   $('fReset').style.visibility=active?'visible':'hidden';
   let out='',last='';
   for(const e of rows){const k=dayKey(e.created);if(k!==last){out+=`<h3>${esc(fmtDay(e.created))}</h3>`;last=k}
-    out+=`<article class="e ${e.status==='done'?'done':'open'}"><div class="meta"><span class="time">${fmtTime(e.created)}</span>${e.area?`<span class="area">${esc(e.area)}</span>`:''}<span class="st ${e.status}">${e.status==='done'?'✓ Erledigt':'● Offen'}</span>${e.synced?'':'<span class="sync">nicht hochgeladen</span>'}</div>
+    out+=`<article class="e ${e.status==='done'?'done':'open'}"><div class="meta"><span class="time">${fmtTime(e.created)}</span>${e.area?`<span class="area">${esc(e.area)}</span>`:''}<span class="st ${e.status}">${e.status==='done'?'✓ Erledigt':'● Offen'}</span></div>
     ${e.text?`<p>${esc(e.text)}</p>`:''}${e.media.length?`<div class="thumbs">${e.media.map(thumb).join('')}</div>`:''}
     <div class="acts"><button type="button" class="${e.status==='done'?'bOpen':'bDone'}" data-t="${e.id}">${e.status==='done'?'Wieder öffnen':'✓ Erledigt'}</button><button type="button" data-e="${e.id}">Bearbeiten</button></div></article>`}
   $('list').innerHTML=out||`<div class="empty">${cache.length?'Keine Einträge zu diesem Filter.<br><small>'+esc(hint)+'</small>':'Noch keine Einträge. Leg oben los.'}</div>`;
-  $('queue').textContent=cache.filter(e=>!e.synced).length+' nicht hochgeladen';
+  $('queue').textContent=cache.filter(e=>e.status!=='done').length+' offen';
   try{const s=await navigator.storage.estimate();$('mem').textContent='Belegt: '+kb(s.usage||0)}catch(e){$('mem').textContent=db?'Speicher: Browser':'Nur Sitzung'}}
 $('list').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.t){const x=cache.find(y=>y.id===b.dataset.t);if(x){x.status=x.status==='done'?'open':'done';x.changed=Date.now();x.synced=false;await put(x);render()}}
@@ -445,6 +458,86 @@ document.addEventListener('keydown',e=>{const t=e.target.closest&&e.target.close
 $('vwClose').onclick=closeView;
 $('vwStage').onclick=e=>{if(e.target===$('vwStage'))closeView()};
 
+/* ---- Sprechen: speichern, suchen, vorlesen. Alles auf dem Handy, nur die Spracherkennung braucht Netz. ---- */
+let vSR=null,vOn=false,vLast=null,vMiss=0,vSay=0;
+const vReply=t=>{$('vReply').textContent=t},vHeard=t=>{$('vHeard').textContent=t||''};
+const vBtn=(t,on)=>{$('talkLbl').textContent=t;$('talk').setAttribute('aria-pressed',!!on)};
+let vUrls=[];
+async function vPics(ms){vUrls.forEach(u=>URL.revokeObjectURL(u));vUrls=[];const n=urls.length;const l=ms.slice(0,8).map(m=>({...m}));for(const m of l)if(!m.blob)m.blob=await getBlob(m.id);$('vPics').innerHTML=l.map(thumb).join('');vUrls=urls.splice(n)}
+function vActs(list){$('vActs').innerHTML='';for(const[t,f]of list){const b=document.createElement('button');b.type='button';b.textContent=t;b.onclick=async()=>{vStop();try{await f()}catch(err){showErr(err)}};$('vActs').appendChild(b)}}
+/* Vorlesen mit der Stimme des Handys; danach weiter zuhören */
+function vSpeak(t,then){const id=++vSay,next=()=>{if(id===vSay&&then)then()};const S=window.speechSynthesis;if(!S)return next();
+  try{S.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='de-DE';const v=S.getVoices().find(x=>/^de/i.test(x.lang));if(v)u.voice=v;let done=false;const end=()=>{if(!done){done=true;clearTimeout(to);next()}};
+    const to=setTimeout(end,4000+t.length*110);u.onend=end;u.onerror=end;S.speak(u)}catch(e){next()}}
+function vStop(){vOn=false;vSay++;try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}if(vSR){const x=vSR;vSR=null;try{x.abort()}catch(e){}}vBtn('Sprechen',false)}
+/* Ohne Netz: Tonaufnahme, die als Eintrag gespeichert wird */
+const ctxTalk={btn:'talk',lbl:'talkLbl',live:'vHeard',idle:'Sprechen',stat:t=>{if(t)vReply(t)},text:t=>{vMemoText=t},add:m=>{vMemo=m}};let vMemo=null,vMemoText='';
+async function vMemoStart(why){vOn=false;vMemo=null;vMemoText='';vActs([]);vPics([]);vReply(why+' Ich nehme den Ton auf. Zum Speichern noch mal tippen.');await startRec(ctxTalk);if(!rec){vReply('Kein Mikrofon-Zugriff. Bitte in den Einstellungen erlauben.');vBtn('Sprechen',false)}}
+async function vMemoEnd(){await stopRec();if(vMemo){const m=vMemo;vMemo=null;await vSave(vMemoText,[m]);vReply('Sprachmemo gespeichert.');vHeard('')}vBtn('Sprechen',false)}
+function vListen(){if(!vOn||vSR)return;const S=window.SpeechRecognition||window.webkitSpeechRecognition;const x=new S();x.lang='de-DE';x.interimResults=true;x.continuous=false;let txt='',err='';
+  x.onresult=e=>{let t='';for(const q of e.results){const p=q[0].transcript.trim();if(!p||t.toLowerCase().endsWith(p.toLowerCase()))continue;t=p.toLowerCase().startsWith(t.toLowerCase())?p:t+' '+p}txt=t.trim();vHeard(txt)};
+  x.onerror=e=>{err=e.error};
+  x.onend=()=>{if(vSR!==x)return;vSR=null;if(txt){vMiss=0;vBtn('Moment …',false);vHandle(txt).catch(e=>{vStop();showErr(e);vReply('Das hat nicht geklappt. Gehört habe ich: '+txt)});return}
+    if(err==='network'||err==='service-not-allowed'||err==='language-not-supported'){vOn=false;vBtn('Sprechen',false);vMemoStart('Die Spracherkennung ist gerade nicht erreichbar.');return}
+    if(err==='not-allowed'||err==='audio-capture'){vStop();vReply('Kein Mikrofon-Zugriff. Bitte in den Einstellungen erlauben.');return}
+    vStop();if(!vLast&&!$('vPics').children.length)vReply('Ich habe nichts gehört. Tippe noch mal und sprich los.')};
+  vSR=x;vBtn('Ich höre zu',true);try{x.start()}catch(e){vStop();showErr(e)}}
+$('talk').onclick=()=>{if(rec){if(recCtx===ctxTalk)vMemoEnd().catch(showErr);else vReply('Erst die laufende Aufnahme beenden.');return}
+  if(vOn){vStop();vHeard('');return}if(sr)sr.stop();vSay++;try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}
+  if(!navigator.onLine)return vMemoStart('Kein Netz.');if(!(window.SpeechRecognition||window.webkitSpeechRecognition))return vMemoStart('Spracherkennung fehlt hier.');vOn=true;vHeard('');vListen()};
+const vGo=t=>{vReply(t);vBtn(vOn?'Ich antworte':'Sprechen',false);vSpeak(t,()=>vListen())};
+
+const vCap=t=>t.charAt(0).toUpperCase()+t.slice(1);
+/* Offen oder erledigt? Zukunft und Mängel sind offen, Berichtetes ist erledigt. */
+function vStatus(t){const n=' '+norm(t).replace(/[^a-z0-9]+/g,' ')+' ';
+  if(/ (muss|muessen|musst|soll|sollte|sollen|morgen|uebermorgen|naechste\w*|demnaechst|spaeter|kaputt|defekt|fehlt|fehlen|undicht|wird|werden|brauch\w*|erinner\w*|vergessen|nachbestellen|bestellen|kontrollieren|pruefen|reparieren|tauschen|austauschen) /.test(n)&&!/ (erledigt|fertig) $/.test(n))return'open';
+  return / (habe|hab|haben|wurde|wurden|erledigt|fertig|\w*ge\w{2,}(t|en)|\w+iert|entlueftet|entleert|entfernt|entsorgt|bestellt|besorgt|versorgt|verlegt|verstopft) /.test(n)?'done':'open'}
+async function vSave(text,media=[]){const now=Date.now(),e={id:uid(),created:now,text:text?vCap(text.trim()):'',area:'',status:media.length&&!text?'open':vStatus(text),media:[...media,...vPend],synced:false,changed:now};
+  await put(e);vPend=[];vLast={id:e.id,at:now};await render();return e}
+const vGet=id=>cache.find(e=>e.id===id);
+async function vFlip(id,st){const e=vGet(id);if(!e)return;e.status=st;e.changed=Date.now();await put(e);await render()}
+async function vDrop(id){const e=vGet(id);if(!e)return false;for(const m of e.media)if(m.stored)await delBlob(m.id);await del(id);if(vLast&&vLast.id===id)vLast=null;await render();return true}
+function vSaved(e){const st=e.status==='done';vActs([[st?'Doch noch offen':'Ist erledigt',async()=>{await vFlip(e.id,st?'open':'done');vSaved(vGet(e.id));vReply(st?'Als offen gespeichert.':'Als erledigt gespeichert.')}],['Ändern',()=>{const x=vGet(e.id);if(x)openDlg(x,true)}],['Löschen',async()=>{await vDrop(e.id);vActs([]);vPics([]);vReply('Gelöscht.')}]]);vPics(e.media)}
+const FRAGE=/^(und |also |aeh |hey |sag mal |kannst du |koenntest du |weisst du |bitte )*(wann|was|wo|wer|wie|wieviele?|welche[rsnm]?|wofuer|warum|habe ich|hab ich|haben wir|ist|sind|war|gibt es|gibts|zeige?|such|suche|finde|lies|nenn|nenne|mir sagen|mir zeigen|noch)\b/;
+const FILL=new Set('haben hab wir uns zuletzt letztes mal schon eigentlich denn noch wer wieviel wieviele viele wofuer warum weisst mir sagen lies vor nenn nenne passiert los steht stehen an stand geworden erledigen tun muss soll sollte machen gemacht im ins zimmer ob dass wer genau ueberhaupt offenen'.split(' '));FILL.delete('zimmer');
+function vFind(t){const P=parseQuery(t);if(/\b(noch zu tun|steht .*\ban|stehen .*\ban|zu erledigen|muss ich)\b/.test(norm(t))&&!P.status)P.status='open';
+  if(!P.status&&/^(und |also )*was (habe?|haben) (ich|wir)\b.*\b(gemacht|geschafft|getan)$/.test(norm(t).replace(/[^a-z0-9 ]+/g,' ').trim()))P.status='done';
+  const words=P.words.filter(w=>!FILL.has(w));let base=cache.filter(e=>(!P.status||e.status===P.status)&&inRange(e.created,P.range)&&hasMedia(e,P.media));
+  const typed=!!(P.status||P.range||P.media||P.nth);
+  if(words.length){const sc=base.map(e=>[e,words.filter(w=>matchWords(e,[w])).length]);const top=Math.max(0,...sc.map(x=>x[1]));
+    if(top)base=sc.filter(x=>x[1]===top).map(x=>x[0]);else return{rows:[],words,typed}}
+  else if(!typed)return{rows:[],words,typed};
+  base.sort((a,b)=>b.created-a.created);if(P.nth){const pick=P.nth==='last'?base[0]:base[base.length-P.nth];base=pick?[pick]:[]}
+  return{rows:base,words,typed}}
+const vWhen=t=>{const k=dayKey(t),d=86400000;return(k===dayKey(Date.now())?'Heute':k===dayKey(Date.now()-d)?'Gestern':'Am '+new Date(t).toLocaleDateString('de-DE',{day:'numeric',month:'long',year:new Date(t).getFullYear()===new Date().getFullYear()?undefined:'numeric'}))+' um '+fmtTime(t)+' Uhr'};
+const vLine=e=>{const m=e.media,k=[['image','Foto'],['video','Video'],['audio','Sprachmemo']].filter(([x])=>m.some(y=>y.type===x)).map(x=>x[1]);return vWhen(e.created)+': '+(e.text||('nur '+(k.join(' und ')||'leer')))+(e.area?', '+e.area:'')+'. '+(e.status==='done'?'Erledigt.':'Offen.')};
+async function vHandle(raw){const n=norm(raw).replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
+  if(/^(stopp?|fertig|ende|schluss|danke|das wars?|das war es|nichts|ist gut)( danke| erstmal| schon)?$/.test(n)){vStop();vReply('Alles klar.');vHeard('');return}
+  if(/^(mach das |das )?(rueckgaengig|loesche? (das|den eintrag|den letzten( eintrag)?)( wieder| bitte)?|loeschen|wieder loeschen|vergiss das|nein das war nichts( fuer dich)?)( machen| bitte)?$/.test(n)){const ok=vLast&&Date.now()-vLast.at<600000&&await vDrop(vLast.id);vActs([]);vPics([]);vGo(ok?'Gelöscht.':'Es gibt keinen frischen Eintrag zum Löschen.');return}
+  const ask=/\?\s*$/.test(raw)||FRAGE.test(n);
+  /* "Die Lampe in Zimmer 12 ist erledigt" hakt einen vorhandenen offenen Eintrag ab */
+  const done=!ask&&/ (ist|sind|habe ich|hab ich) (jetzt |schon |nun |auch )*(erledigt|fertig|gemacht)$/.exec(' '+n);
+  if(done){const w=parseQuery(n.slice(0,done.index)).words.filter(x=>!FILL.has(x)),hit=w.length?cache.filter(e=>e.status==='open'&&matchWords(e,w)):[];
+    if(hit.length===1){const e=hit[0];await vFlip(e.id,'done');vActs([['Rückgängig',async()=>{await vFlip(e.id,'open');vActs([]);vReply('Wieder offen.')}],['Als neuen Eintrag speichern',async()=>{await vFlip(e.id,'open');vSaved(await vSave(raw));vReply('Gespeichert.')}]]);vPics(e.media);vGo('Abgehakt: '+(e.text||'Eintrag ohne Text'));return}}
+  if(ask){const f=vFind(raw),l=f.rows;const keep=['Als Eintrag speichern',async()=>{const e=await vSave(raw);vSaved(e);vReply('Gespeichert.')}];
+    if(!l.length){vActs([keep]);vPics([]);vGo('Dazu finde ich keinen Eintrag'+(f.words.length?' mit '+f.words.join(' und '):'')+'.');return}
+    vActs([...(l.length===1?[['Eintrag öffnen',()=>openDlg(vGet(l[0].id),true)]]:[['Alle '+l.length+' ansehen',()=>{$('q').value=raw;$('book').open=true;render();$('book').scrollIntoView()}]]),keep]);
+    vPics(l.slice(0,3).flatMap(e=>e.media));vGo((l.length>1?l.length+' Einträge. '+(l.length>3?'Die neuesten drei: ':''):'')+l.slice(0,3).map(vLine).join('\n'));return}
+  const had=vPend.length,e=await vSave(raw);vSaved(e);vGo('Gespeichert, '+(e.status==='done'?'erledigt':'offen')+'.'+(had?' Das Bild ist dabei.':''))}
+
+/* Fotos und Videos: an den gerade gesprochenen Eintrag, sonst an den nächsten */
+for(const[b,f]of[['vShot','vfShot'],['vFilm','vfFilm'],['vGal','vfGal']]){$(b).onclick=()=>{vStop();$(f).click()};
+  $(f).onchange=async ev=>{const files=[...ev.target.files];ev.target.value='';if(!files.length)return;vReply('Wird gespeichert …');vActs([]);const add=[];
+    for(const x of files)try{const m=await toMedia(x);if(m){delete m.big;add.push(m)}}catch(err){showErr(err)}
+    if(!add.length){vReply('Das konnte ich nicht speichern.');return}
+    const ids=new Set(add.map(m=>m.id)),e=vLast&&Date.now()-vLast.at<600000&&vGet(vLast.id);
+    const drop=async()=>{for(const m of add)await delBlob(m.id)};
+    if(e){try{e.media=[...e.media,...add];e.changed=Date.now();await put(e);await render()}catch(err){showErr(err);vPend.push(...add);vReply('Noch nicht zugeordnet. Tippe auf Sprechen und sag, worum es geht.');return}
+      const off=async()=>{const y=vGet(e.id);if(y){y.media=y.media.filter(m=>!ids.has(m.id));y.changed=Date.now();await put(y);await render()}};
+      vPics(add);vReply('Gespeichert bei: '+(e.text||'Eintrag ohne Text'));vActs([['Gehört zu etwas anderem',async()=>{vPend.push(...add);await off();vLast=null;vActs([]);vPics(vPend);vReply('Tippe auf Sprechen und sag, worum es geht.')}],['Rückgängig',async()=>{await off();await drop();vActs([]);vPics([]);vReply('Bild entfernt.')}]])}
+    else{vPend.push(...add);vPics(vPend);vReply('Ist da. Tippe auf Sprechen und sag, worum es geht.');vActs([['Ohne Text speichern',async()=>{const x=await vSave('');vSaved(x);vReply('Gespeichert.')}],['Verwerfen',async()=>{const d=vPend;vPend=[];for(const m of d)await delBlob(m.id);vActs([]);vPics([]);vReply('Verworfen.')}]])}}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&vOn)vStop()});
+
 /* ---- Export für den Claude-Speicher: Texte und Fotos als eine Datei ---- */
 const dataUrl=b=>new Promise((res,rej)=>{const f=new FileReader();f.onload=()=>res(f.result);f.onerror=()=>rej(f.error);f.readAsDataURL(b)});
 $('bExp').onclick=async()=>{const b=$('bExp'),hint=t=>$('expHint').textContent=t;b.disabled=true;
@@ -459,10 +552,7 @@ $('bExp').onclick=async()=>{const b=$('bExp'),hint=t=>$('expHint').textContent=t
   catch(err){hint('Export hat nicht geklappt.');showErr(err)}finally{b.disabled=false}};
 
 /* ---- Netzstatus ---- */
-/* Auf Android ausdrücklich Chrome verlangen: In der Claude-App fehlt der Sprechknopf. */
-if(/Android/i.test(navigator.userAgent)){const u=$('talk').href;$('talk').removeAttribute('target');$('talk').href='intent://'+u.slice(8)+'#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url='+encodeURIComponent(u)+';end'}
-$('talk').onclick=e=>{if(!navigator.onLine){e.preventDefault();$('talkHint').textContent='Gerade kein Netz. Nimm den Eintrag unten auf, er bleibt auf dem Handy.'}};
-function net(){const on=navigator.onLine;$('talk').classList.toggle('off',!on);$('talkHint').textContent=on?'Öffnet die Sprechseite in Chrome. Braucht Netz.':'Kein Netz: Nimm den Eintrag unten auf.';$('net').textContent=on?'Online':'Offline';$('net').classList.toggle('off',!on)}
+function net(){const on=navigator.onLine;$('net').textContent=on?'Online':'Offline';$('net').classList.toggle('off',!on)}
 addEventListener('online',net);addEventListener('offline',net);net();
 
 openDB().then(async()=>{if(!db)$('mem').textContent='Nur Sitzung';await cleanOrphans();render()});

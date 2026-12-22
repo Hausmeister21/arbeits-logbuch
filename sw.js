@@ -1,5 +1,5 @@
 // Service Worker: hält die App-Dateien auf dem Handy, damit sie ohne Netz startet.
-const CACHE = 'logbuch-v12';
+const CACHE = 'logbuch-v13';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 // GitHub Pages liefert bis zu zehn Minuten lang alte Kopien aus. Der Zusatz an der Adresse holt immer den neuesten Stand.
 const fresh = url => { const u = new URL(url, self.registration.scope); u.searchParams.set('neu', Date.now()); return fetch(u.href, { cache: 'no-store' }); };
