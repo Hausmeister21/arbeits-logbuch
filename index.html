@@ -44,7 +44,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   <h1>Arbeits-Logbuch</h1>
   <div class="pills"><span class="pill" id="net">Online</span><span class="pill" id="queue">0 offen</span><span class="pill" id="mem">Speicher …</span></div>
 </header>
-<p class="note">Version 18 · <span id="gState">Alles bleibt auf diesem Handy.</span></p>
+<p class="note">Version 19 · <span id="gState">Alles bleibt auf diesem Handy.</span></p>
 
 <style>
 .voice{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;padding:14px 0 22px}
@@ -476,7 +476,7 @@ $('vwStage').onclick=e=>{if(e.target===$('vwStage'))closeView()};
 /* ---- Sprechen: speichern, suchen, vorlesen. Alles auf dem Handy, nur die Spracherkennung braucht Netz. ---- */
 let vSR=null,vOn=false,vLast=null,vMiss=0,vSay=0;
 const vReply=t=>{$('vReply').textContent=t},vHeard=t=>{$('vHeard').textContent=t||''};
-let vMode='save',vGot=false;
+let vMode='save',vGot=false,vBuf='',vCur='',vQuiet=0;const VPAUSE=20000;
 /* Beschriftet den benutzten Knopf; t leer = beide in Ruhe */
 const vBtn=(t,on)=>{const a=vMode==='ask'?'ask':'talk';for(const[b,x]of[['talk','Eintragen'],['ask','Fragen']]){$(b+'Lbl').textContent=b===a&&t?t:x;$(b).setAttribute('aria-pressed',b===a&&!!on)}};
 let vUrls=[];
@@ -486,23 +486,39 @@ function vActs(list){$('vActs').innerHTML='';for(const[t,f]of list){const b=docu
 function vSpeak(t,then){const id=++vSay,next=()=>{if(id===vSay&&then)then()};const S=window.speechSynthesis;if(!S)return next();
   try{S.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='de-DE';const v=S.getVoices().find(x=>/^de/i.test(x.lang));if(v)u.voice=v;let done=false;const end=()=>{if(!done){done=true;clearTimeout(to);next()}};
     const to=setTimeout(end,4000+t.length*110);u.onend=end;u.onerror=end;S.speak(u)}catch(e){next()}}
-function vStop(){vOn=false;vSay++;try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}if(vSR){const x=vSR;vSR=null;try{x.abort()}catch(e){}}vBtn('',false)}
+function vStop(){vOn=false;vBuf=vCur='';vSay++;try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}if(vSR){const x=vSR;vSR=null;try{x.abort()}catch(e){}}vBtn('',false)}
 /* Ohne Netz: Tonaufnahme, die als Eintrag gespeichert wird */
 const ctxTalk={btn:'talk',lbl:'talkLbl',live:'vHeard',idle:'Eintragen',stat:t=>{if(t)vReply(t)},text:t=>{vMemoText=t},add:m=>{vMemo=m}};let vMemo=null,vMemoText='';
 async function vMemoStart(why){vOn=false;vMemo=null;vMemoText='';vActs([]);vPics([]);vReply(why+' Ich nehme den Ton auf. Zum Speichern noch mal tippen.');await startRec(ctxTalk);if(!rec){vReply('Kein Mikrofon-Zugriff. Bitte in den Einstellungen erlauben.');vBtn('',false)}}
 async function vMemoEnd(){await stopRec();if(vMemo){const m=vMemo;vMemo=null;await vSave(vMemoText,[m]);vReply('Sprachmemo gespeichert.');vHeard('')}vBtn('',false)}
+/* Beim Eintragen sammelt die App über Sprechpausen hinweg. Gespeichert wird erst bei Fertig, beim Wort "fertig" oder nach 20 Sekunden Stille. */
+const vJoin=(a,b)=>(a+' '+b).trim();
+async function vFinish(){const t=vJoin(vBuf,vCur);const on=vOn&&vMode==='save';if(!on)return false;vStop();if(!t){vActs([]);vHeard('');vReply('Nichts gespeichert.');return false}vGot=true;vHeard(t);
+  try{await vHandle(t)}catch(e){showErr(e);vReply('Speichern hat nicht geklappt. Gehört habe ich: '+t)}return true}
+function vPart(txt,err){/* ein Stück beim Eintragen ist zu Ende */
+  if(txt){vCur='';const n=norm(txt).replace(/[^a-z0-9 ]+/g,' ').trim();
+    if(/^(fertig|speichern|abspeichern|das wars|stopp?)$/.test(n)){vFinish();return}
+    vBuf=vJoin(vBuf,txt);vHeard(vBuf);vQuiet=Date.now();
+    if(vBuf===txt&&/^(das )?(rueckgaengig|loesche? das( wieder)?|vergiss das)$/.test(n)){vFinish();return}
+  }else if(Date.now()-vQuiet>VPAUSE){vBuf?vFinish():(vStop(),vActs([]),vReply('Ich habe nichts gehört. Tippe noch mal und sprich los.'));return}
+  setTimeout(()=>vListen(),err==='aborted'?400:0)}
 function vListen(){if(!vOn||vSR)return;const S=window.SpeechRecognition||window.webkitSpeechRecognition;const x=new S();x.lang='de-DE';x.interimResults=true;x.continuous=false;let txt='',err='';
-  x.onresult=e=>{let t='';for(const q of e.results){const p=q[0].transcript.trim();if(!p||t.toLowerCase().endsWith(p.toLowerCase()))continue;t=p.toLowerCase().startsWith(t.toLowerCase())?p:t+' '+p}txt=t.trim();vHeard(txt)};
+  x.onresult=e=>{let t='';for(const q of e.results){const p=q[0].transcript.trim();if(!p||t.toLowerCase().endsWith(p.toLowerCase()))continue;t=p.toLowerCase().startsWith(t.toLowerCase())?p:t+' '+p}txt=t.trim();if(vMode==='save'){vCur=txt;vQuiet=Date.now();vHeard(vJoin(vBuf,txt))}else vHeard(txt)};
   x.onerror=e=>{err=e.error};
-  x.onend=()=>{if(vSR!==x)return;vSR=null;if(txt){vGot=true;vBtn('Moment …',false);vHandle(txt).catch(e=>{vStop();showErr(e);vReply('Das hat nicht geklappt. Gehört habe ich: '+txt)});return}
+  x.onend=()=>{if(vSR!==x)return;vSR=null;
+    const hart=['network','service-not-allowed','language-not-supported','not-allowed','audio-capture'].includes(err);
+    if(vMode==='save'&&(!hart||txt)){vPart(txt,err);return}
+    if(vMode==='save'&&vBuf){vFinish();return}
+    if(txt){vGot=true;vBtn('Moment …',false);vHandle(txt).catch(e=>{vStop();showErr(e);vReply('Das hat nicht geklappt. Gehört habe ich: '+txt)});return}
     if(err==='network'||err==='service-not-allowed'||err==='language-not-supported'){vOn=false;vBtn('',false);if(vMode==='ask')vReply('Die Spracherkennung ist gerade nicht erreichbar. Du kannst unter „Einträge ansehen“ tippen und suchen.');else vMemoStart('Die Spracherkennung ist gerade nicht erreichbar.');return}
     if(err==='not-allowed'||err==='audio-capture'){vStop();vReply('Kein Mikrofon-Zugriff. Bitte in den Einstellungen erlauben.');return}
     vStop();if(!vGot)vReply('Ich habe nichts gehört. Tippe noch mal und sprich los.')};
-  vSR=x;vBtn('Ich höre zu',true);try{x.start()}catch(e){vStop();showErr(e)}}
+  vSR=x;vBtn(vMode==='save'?'Fertig':'Ich höre zu',true);try{x.start()}catch(e){vStop();showErr(e)}}
 const vTap=mode=>{if(rec){if(recCtx===ctxTalk)vMemoEnd().catch(showErr);else vReply('Erst die laufende Aufnahme beenden.');return}
-  if(vOn){const same=vMode===mode;vStop();vHeard('');if(same)return}vMode=mode;vActs([]);if(!vPend.length)vPics([]);if(sr)sr.stop();vSay++;try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}
+  if(vOn){if(vMode==='save'){const f=vFinish();if(mode==='save')return;f.then(()=>vTap(mode));return}const same=vMode===mode;vStop();vHeard('');if(same)return}vMode=mode;vActs([]);if(!vPend.length)vPics([]);if(sr)sr.stop();vSay++;try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}
   if(mode==='ask'&&(!navigator.onLine||!(window.SpeechRecognition||window.webkitSpeechRecognition))){vReply('Fragen per Sprache geht gerade nicht'+(navigator.onLine?'.':', weil Netz fehlt.')+' Du kannst unter „Einträge ansehen“ tippen und suchen.');return}
-  if(!navigator.onLine)return vMemoStart('Kein Netz.');if(!(window.SpeechRecognition||window.webkitSpeechRecognition))return vMemoStart('Spracherkennung fehlt hier.');vGot=false;vOn=true;vHeard('');vReply(mode==='ask'?'Was willst du wissen?':'Erzähl, ich schreibe mit.');vListen()};
+  if(!navigator.onLine)return vMemoStart('Kein Netz.');if(!(window.SpeechRecognition||window.webkitSpeechRecognition))return vMemoStart('Spracherkennung fehlt hier.');vGot=false;vOn=true;vHeard('');vReply(mode==='ask'?'Was willst du wissen?':'Erzähl in Ruhe, Pausen sind okay. Tippe auf Fertig, dann speichere ich.');
+  if(mode==='save'){vBuf=vCur='';vQuiet=Date.now();vActs([['Verwerfen',()=>{vActs([]);vHeard('');vReply('Verworfen, nichts gespeichert.')}]])}vListen()};
 $('talk').onclick=()=>vTap('save');$('ask').onclick=()=>vTap('ask');
 const vGo=t=>{vReply(t);vBtn(vOn?(vMode==='ask'?'Ich antworte':'Gespeichert'):'',false);vSpeak(t,()=>vListen())};
 
@@ -553,9 +569,10 @@ async function vHandle(raw){const n=norm(raw).replace(/[^a-z0-9 ]+/g,' ').replac
   if(looks){const b=document.createElement('button');b.type='button';b.textContent='Das war eine Frage';b.onclick=async()=>{vStop();await vDrop(e.id);vMode='ask';await vHandle(raw)};$('vActs').prepend(b)}
   vGo('Gespeichert, '+(e.status==='done'?'erledigt':'offen')+'.'+(had?' Das Bild ist dabei.':''))}
 
+let vFoto=null;
 /* Fotos und Videos: an den gerade gesprochenen Eintrag, sonst an den nächsten */
-for(const[b,f]of[['vShot','vfShot'],['vFilm','vfFilm'],['vGal','vfGal']]){$(b).onclick=()=>{vStop();$(f).click()};
-  $(f).onchange=async ev=>{const files=[...ev.target.files];ev.target.value='';if(!files.length)return;vReply('Wird gespeichert …');vActs([]);const add=[];
+for(const[b,f]of[['vShot','vfShot'],['vFilm','vfFilm'],['vGal','vfGal']]){$(b).onclick=()=>{$(f).click();if(vOn&&vMode==='save')vFoto=vFinish();else vStop()};
+  $(f).onchange=async ev=>{const files=[...ev.target.files];ev.target.value='';if(!files.length)return;await vFoto;vReply('Wird gespeichert …');vActs([]);const add=[];
     for(const x of files)try{const m=await toMedia(x);if(m){delete m.big;add.push(m)}}catch(err){showErr(err)}
     if(!add.length){vReply('Das konnte ich nicht speichern.');return}
     const ids=new Set(add.map(m=>m.id)),e=vLast&&Date.now()-vLast.at<600000&&vGet(vLast.id);
@@ -564,7 +581,7 @@ for(const[b,f]of[['vShot','vfShot'],['vFilm','vfFilm'],['vGal','vfGal']]){$(b).o
       const off=async()=>{const y=vGet(e.id);if(y){y.media=y.media.filter(m=>!ids.has(m.id));y.changed=Date.now();await put(y);await render()}};
       vPics(add);vReply('Gespeichert bei: '+(e.text||'Eintrag ohne Text'));vActs([['Gehört zu etwas anderem',async()=>{vPend.push(...add);await off();vLast=null;vActs([]);vPics(vPend);vReply('Tippe auf Eintragen und sag, worum es geht.')}],['Rückgängig',async()=>{await off();await drop();vActs([]);vPics([]);vReply('Bild entfernt.')}]])}
     else{vPend.push(...add);vPics(vPend);vReply('Ist da. Tippe auf Eintragen und sag, worum es geht.');vActs([['Ohne Text speichern',async()=>{const x=await vSave('');vSaved(x);vReply('Gespeichert.')}],['Verwerfen',async()=>{const d=vPend;vPend=[];for(const m of d)await delBlob(m.id);vActs([]);vPics([]);vReply('Verworfen.')}]])}}}
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&vOn)vStop()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&vOn){if(vMode==='save')vFinish();else vStop()}});
 
 /* ---- Google Drive: nach jeder Änderung sichern, ohne Netz später nachholen ---- */
 const gLoad=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},gStore=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
