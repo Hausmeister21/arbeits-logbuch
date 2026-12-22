@@ -44,7 +44,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   <h1>Arbeits-Logbuch</h1>
   <div class="pills"><span class="pill" id="net">Online</span><span class="pill" id="queue">0 offen</span><span class="pill" id="mem">Speicher …</span></div>
 </header>
-<p class="note">Version 16 · <span id="gState">Alles bleibt auf diesem Handy.</span></p>
+<p class="note">Version 17 · <span id="gState">Alles bleibt auf diesem Handy.</span></p>
 
 <style>
 .voice{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;padding:14px 0 22px}
@@ -512,7 +512,14 @@ const vGet=id=>cache.find(e=>e.id===id);
 async function vFlip(id,st){const e=vGet(id);if(!e)return;e.status=st;e.changed=Date.now();await put(e);await render()}
 async function vDrop(id){const e=vGet(id);if(!e)return false;for(const m of e.media)if(m.stored)await delBlob(m.id);await del(id);if(vLast&&vLast.id===id)vLast=null;await render();return true}
 function vSaved(e){const st=e.status==='done';vActs([[st?'Doch noch offen':'Ist erledigt',async()=>{await vFlip(e.id,st?'open':'done');vSaved(vGet(e.id));vReply(st?'Als offen gespeichert.':'Als erledigt gespeichert.')}],['Ändern',()=>{const x=vGet(e.id);if(x)openDlg(x,true)}],['Löschen',async()=>{await vDrop(e.id);vActs([]);vPics([]);vReply('Gelöscht.')}]]);vPics(e.media)}
-const FRAGE=/^(und |also |aeh |hey |sag mal |kannst du |koenntest du |weisst du |bitte )*(wann|was|wo|wer|wie|wieviele?|welche[rsnm]?|wofuer|warum|habe ich|hab ich|haben wir|ist|sind|war|gibt es|gibts|zeige?|such|suche|finde|lies|nenn|nenne|mir sagen|mir zeigen|noch)\b/;
+/* Frage oder Eintrag? Gibt den Kern der Frage zurück, ohne Anrede und Füllwörter davor, sonst leer. */
+const ANREDE=/^(hey|hallo|hi|na|naja|ja|nee?|nein|ok|okay|okey|so|also|und|aber|ach|ah|aeh|aehm|hm|du|sag|sage|mal|jetzt|dann|denn|bitte|moin|guten|morgen|tag|abend|claude|logbuch|app|eine|frage|noch) (?=.)/;
+const FRAGE=/^(was|wann|wo|wohin|woher|wer|wem|wen|wieviele?|wie(?! (besprochen|vereinbart|abgemacht|abgesprochen|immer|gesagt|geplant|gewuenscht))|welche[rsnm]?|wofuer|womit|warum|wieso|weshalb|hab(e)? ich|haben wir|hatte ich|muss ich|(ist|sind|war|waren) (der|die|das|da|noch|ein\w*|mein\w*|schon|es|alles|irgend\w*)|gibt es|gibts|steht (noch )?(was|etwas)|zeige? (mir|mal|alle|die|das|den)|such|suche mir|finde|lies|nenne?|kannst du|koenntest du|weisst du|erzaehl mir|mir (sagen|zeigen))\b/;
+const KERN=/^((?:\S+ ){1,4}?)((was|wann|wo|wer|wie oft|wie viele?|welche\w*) (hab|habe|haben|hat|hatte|hatten|war|waren|wurde|wurden|ist|sind|steht|stehen|liegt|muss|gibt|soll)\b.*)$/;
+function vAsk(raw){let n=norm(raw).replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();const voll=n;while(ANREDE.test(n)&&!FRAGE.test(n))n=n.replace(ANREDE,'');
+  /* "Jetzt habe ich das Ventil getauscht" ist ein Bericht, "Habe ich das Ventil getauscht" eine Frage */
+  if(/^(habe?|haben|hatte) (ich|wir) /.test(n)&&/(^| )(jetzt|dann|so|also|und) $/.test(voll.slice(0,voll.length-n.length))&&!/\?\s*$/.test(raw))return'';
+  if(FRAGE.test(n))return n;const k=KERN.exec(n);if(k)return k[2];return /\?\s*$/.test(raw)?voll:''}
 const FILL=new Set('haben hab wir uns zuletzt letztes mal schon eigentlich denn noch wer wieviel wieviele viele wofuer warum weisst mir sagen lies vor nenn nenne passiert los steht stehen an stand geworden erledigen tun muss soll sollte machen gemacht im ins zimmer ob dass wer genau ueberhaupt offenen'.split(' '));FILL.delete('zimmer');
 function vFind(t){const P=parseQuery(t);if(/\b(noch zu tun|steht .*\ban|stehen .*\ban|zu erledigen|muss ich)\b/.test(norm(t))&&!P.status)P.status='open';
   if(!P.status&&/^(und |also )*was (habe?|haben) (ich|wir)\b.*\b(gemacht|geschafft|getan)$/.test(norm(t).replace(/[^a-z0-9 ]+/g,' ').trim()))P.status='done';
@@ -528,14 +535,14 @@ const vLine=e=>{const m=e.media,k=[['image','Foto'],['video','Video'],['audio','
 async function vHandle(raw){const n=norm(raw).replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
   if(/^(stopp?|fertig|ende|schluss|danke|das wars?|das war es|nichts|ist gut)( danke| erstmal| schon)?$/.test(n)){vStop();vReply('Alles klar.');vHeard('');return}
   if(/^(mach das |das )?(rueckgaengig|loesche? (das|den eintrag|den letzten( eintrag)?)( wieder| bitte)?|loeschen|wieder loeschen|vergiss das|nein das war nichts( fuer dich)?)( machen| bitte)?$/.test(n)){const ok=vLast&&Date.now()-vLast.at<600000&&await vDrop(vLast.id);vActs([]);vPics([]);vGo(ok?'Gelöscht.':'Es gibt keinen frischen Eintrag zum Löschen.');return}
-  const ask=/\?\s*$/.test(raw)||FRAGE.test(n);
+  const ask=vAsk(raw);
   /* "Die Lampe in Zimmer 12 ist erledigt" hakt einen vorhandenen offenen Eintrag ab */
   const done=!ask&&/ (ist|sind|habe ich|hab ich) (jetzt |schon |nun |auch )*(erledigt|fertig|gemacht)$/.exec(' '+n);
   if(done){const w=parseQuery(n.slice(0,done.index)).words.filter(x=>!FILL.has(x)),hit=w.length?cache.filter(e=>e.status==='open'&&matchWords(e,w)):[];
     if(hit.length===1){const e=hit[0];await vFlip(e.id,'done');vActs([['Rückgängig',async()=>{await vFlip(e.id,'open');vActs([]);vReply('Wieder offen.')}],['Als neuen Eintrag speichern',async()=>{await vFlip(e.id,'open');vSaved(await vSave(raw));vReply('Gespeichert.')}]]);vPics(e.media);vGo('Abgehakt: '+(e.text||'Eintrag ohne Text'));return}}
-  if(ask){const f=vFind(raw),l=f.rows;const keep=['Als Eintrag speichern',async()=>{const e=await vSave(raw);vSaved(e);vReply('Gespeichert.')}];
+  if(ask){const f=vFind(ask),l=f.rows;const keep=['Als Eintrag speichern',async()=>{const e=await vSave(raw);vSaved(e);vReply('Gespeichert.')}];
     if(!l.length){vActs([keep]);vPics([]);vGo('Dazu finde ich keinen Eintrag'+(f.words.length?' mit '+f.words.join(' und '):'')+'.');return}
-    vActs([...(l.length===1?[['Eintrag öffnen',()=>openDlg(vGet(l[0].id),true)]]:[['Alle '+l.length+' ansehen',()=>{$('q').value=raw;$('book').open=true;render();$('book').scrollIntoView()}]]),keep]);
+    vActs([...(l.length===1?[['Eintrag öffnen',()=>openDlg(vGet(l[0].id),true)]]:[['Alle '+l.length+' ansehen',()=>{$('q').value=ask;$('book').open=true;render();$('book').scrollIntoView()}]]),keep]);
     vPics(l.slice(0,3).flatMap(e=>e.media));vGo((l.length>1?l.length+' Einträge. '+(l.length>3?'Die neuesten drei: ':''):'')+l.slice(0,3).map(vLine).join('\n'));return}
   const had=vPend.length,e=await vSave(raw);vSaved(e);vGo('Gespeichert, '+(e.status==='done'?'erledigt':'offen')+'.'+(had?' Das Bild ist dabei.':''))}
 
