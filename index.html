@@ -44,19 +44,20 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   <h1>Arbeits-Logbuch</h1>
   <div class="pills"><span class="pill" id="net">Online</span><span class="pill" id="queue">0 offen</span><span class="pill" id="mem">Speicher …</span></div>
 </header>
-<p class="note">Version 17 · <span id="gState">Alles bleibt auf diesem Handy.</span></p>
+<p class="note">Version 18 · <span id="gState">Alles bleibt auf diesem Handy.</span></p>
 
 <style>
 .voice{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;padding:14px 0 22px}
-#talk{width:min(62vw,240px);aspect-ratio:1;border-radius:50%;border:0;background:var(--acc);color:#fff;font-size:26px;line-height:1.2;padding:18px}
-#talk[aria-pressed=true]{background:var(--ok);animation:ring 1.6s infinite}@keyframes ring{50%{box-shadow:0 0 0 18px var(--ok-bg)}}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;width:100%;max-width:440px}
+#talk,#ask{width:100%;aspect-ratio:1;border-radius:50%;border:0;background:var(--acc);color:#fff;font-size:22px;line-height:1.2;padding:12px}#ask{background:#2f5d7c}
+#talk[aria-pressed=true],#ask[aria-pressed=true]{background:var(--ok);animation:ring 1.6s infinite}@keyframes ring{50%{box-shadow:0 0 0 18px var(--ok-bg)}}
 #vReply{font-size:21px;line-height:1.35;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}#vHeard{margin:0;color:var(--mute);overflow-wrap:anywhere}
 .voice .row{width:100%;margin:0}.voice .thumbs{margin:0;justify-content:center;width:100%}[hidden]{display:none!important}
 .fold{border-top:1px solid var(--line)}.fold>summary{min-height:52px;padding:14px 0;font-weight:800;font-size:18px;cursor:pointer}
 </style>
 <section class="voice" aria-label="Sprechen">
-  <button type="button" id="talk" aria-pressed="false"><span id="talkLbl">Sprechen</span></button>
-  <p id="vReply" role="status">Erzähl, was du gemacht hast, oder frag mich etwas.</p>
+  <div class="two"><button type="button" id="talk" aria-pressed="false"><span id="talkLbl">Eintragen</span></button><button type="button" id="ask" aria-pressed="false"><span id="askLbl">Fragen</span></button></div>
+  <p id="vReply" role="status">Links tippen und erzählen. Rechts tippen und fragen.</p>
   <p id="vHeard"></p>
   <div class="thumbs" id="vPics"></div>
   <div class="row" id="vActs"></div>
@@ -475,7 +476,9 @@ $('vwStage').onclick=e=>{if(e.target===$('vwStage'))closeView()};
 /* ---- Sprechen: speichern, suchen, vorlesen. Alles auf dem Handy, nur die Spracherkennung braucht Netz. ---- */
 let vSR=null,vOn=false,vLast=null,vMiss=0,vSay=0;
 const vReply=t=>{$('vReply').textContent=t},vHeard=t=>{$('vHeard').textContent=t||''};
-const vBtn=(t,on)=>{$('talkLbl').textContent=t;$('talk').setAttribute('aria-pressed',!!on)};
+let vMode='save',vGot=false;
+/* Beschriftet den benutzten Knopf; t leer = beide in Ruhe */
+const vBtn=(t,on)=>{const a=vMode==='ask'?'ask':'talk';for(const[b,x]of[['talk','Eintragen'],['ask','Fragen']]){$(b+'Lbl').textContent=b===a&&t?t:x;$(b).setAttribute('aria-pressed',b===a&&!!on)}};
 let vUrls=[];
 async function vPics(ms){vUrls.forEach(u=>URL.revokeObjectURL(u));vUrls=[];const n=urls.length;const l=ms.slice(0,8).map(m=>({...m}));for(const m of l)if(!m.blob)m.blob=await getBlob(m.id);$('vPics').innerHTML=l.map(thumb).join('');vUrls=urls.splice(n)}
 function vActs(list){$('vActs').innerHTML='';for(const[t,f]of list){const b=document.createElement('button');b.type='button';b.textContent=t;b.onclick=async()=>{vStop();try{await f()}catch(err){showErr(err)}};$('vActs').appendChild(b)}}
@@ -483,23 +486,25 @@ function vActs(list){$('vActs').innerHTML='';for(const[t,f]of list){const b=docu
 function vSpeak(t,then){const id=++vSay,next=()=>{if(id===vSay&&then)then()};const S=window.speechSynthesis;if(!S)return next();
   try{S.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='de-DE';const v=S.getVoices().find(x=>/^de/i.test(x.lang));if(v)u.voice=v;let done=false;const end=()=>{if(!done){done=true;clearTimeout(to);next()}};
     const to=setTimeout(end,4000+t.length*110);u.onend=end;u.onerror=end;S.speak(u)}catch(e){next()}}
-function vStop(){vOn=false;vSay++;try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}if(vSR){const x=vSR;vSR=null;try{x.abort()}catch(e){}}vBtn('Sprechen',false)}
+function vStop(){vOn=false;vSay++;try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}if(vSR){const x=vSR;vSR=null;try{x.abort()}catch(e){}}vBtn('',false)}
 /* Ohne Netz: Tonaufnahme, die als Eintrag gespeichert wird */
-const ctxTalk={btn:'talk',lbl:'talkLbl',live:'vHeard',idle:'Sprechen',stat:t=>{if(t)vReply(t)},text:t=>{vMemoText=t},add:m=>{vMemo=m}};let vMemo=null,vMemoText='';
-async function vMemoStart(why){vOn=false;vMemo=null;vMemoText='';vActs([]);vPics([]);vReply(why+' Ich nehme den Ton auf. Zum Speichern noch mal tippen.');await startRec(ctxTalk);if(!rec){vReply('Kein Mikrofon-Zugriff. Bitte in den Einstellungen erlauben.');vBtn('Sprechen',false)}}
-async function vMemoEnd(){await stopRec();if(vMemo){const m=vMemo;vMemo=null;await vSave(vMemoText,[m]);vReply('Sprachmemo gespeichert.');vHeard('')}vBtn('Sprechen',false)}
+const ctxTalk={btn:'talk',lbl:'talkLbl',live:'vHeard',idle:'Eintragen',stat:t=>{if(t)vReply(t)},text:t=>{vMemoText=t},add:m=>{vMemo=m}};let vMemo=null,vMemoText='';
+async function vMemoStart(why){vOn=false;vMemo=null;vMemoText='';vActs([]);vPics([]);vReply(why+' Ich nehme den Ton auf. Zum Speichern noch mal tippen.');await startRec(ctxTalk);if(!rec){vReply('Kein Mikrofon-Zugriff. Bitte in den Einstellungen erlauben.');vBtn('',false)}}
+async function vMemoEnd(){await stopRec();if(vMemo){const m=vMemo;vMemo=null;await vSave(vMemoText,[m]);vReply('Sprachmemo gespeichert.');vHeard('')}vBtn('',false)}
 function vListen(){if(!vOn||vSR)return;const S=window.SpeechRecognition||window.webkitSpeechRecognition;const x=new S();x.lang='de-DE';x.interimResults=true;x.continuous=false;let txt='',err='';
   x.onresult=e=>{let t='';for(const q of e.results){const p=q[0].transcript.trim();if(!p||t.toLowerCase().endsWith(p.toLowerCase()))continue;t=p.toLowerCase().startsWith(t.toLowerCase())?p:t+' '+p}txt=t.trim();vHeard(txt)};
   x.onerror=e=>{err=e.error};
-  x.onend=()=>{if(vSR!==x)return;vSR=null;if(txt){vMiss=0;vBtn('Moment …',false);vHandle(txt).catch(e=>{vStop();showErr(e);vReply('Das hat nicht geklappt. Gehört habe ich: '+txt)});return}
-    if(err==='network'||err==='service-not-allowed'||err==='language-not-supported'){vOn=false;vBtn('Sprechen',false);vMemoStart('Die Spracherkennung ist gerade nicht erreichbar.');return}
+  x.onend=()=>{if(vSR!==x)return;vSR=null;if(txt){vGot=true;vBtn('Moment …',false);vHandle(txt).catch(e=>{vStop();showErr(e);vReply('Das hat nicht geklappt. Gehört habe ich: '+txt)});return}
+    if(err==='network'||err==='service-not-allowed'||err==='language-not-supported'){vOn=false;vBtn('',false);if(vMode==='ask')vReply('Die Spracherkennung ist gerade nicht erreichbar. Du kannst unter „Einträge ansehen“ tippen und suchen.');else vMemoStart('Die Spracherkennung ist gerade nicht erreichbar.');return}
     if(err==='not-allowed'||err==='audio-capture'){vStop();vReply('Kein Mikrofon-Zugriff. Bitte in den Einstellungen erlauben.');return}
-    vStop();if(!vLast&&!$('vPics').children.length)vReply('Ich habe nichts gehört. Tippe noch mal und sprich los.')};
+    vStop();if(!vGot)vReply('Ich habe nichts gehört. Tippe noch mal und sprich los.')};
   vSR=x;vBtn('Ich höre zu',true);try{x.start()}catch(e){vStop();showErr(e)}}
-$('talk').onclick=()=>{if(rec){if(recCtx===ctxTalk)vMemoEnd().catch(showErr);else vReply('Erst die laufende Aufnahme beenden.');return}
-  if(vOn){vStop();vHeard('');return}if(sr)sr.stop();vSay++;try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}
-  if(!navigator.onLine)return vMemoStart('Kein Netz.');if(!(window.SpeechRecognition||window.webkitSpeechRecognition))return vMemoStart('Spracherkennung fehlt hier.');vOn=true;vHeard('');vListen()};
-const vGo=t=>{vReply(t);vBtn(vOn?'Ich antworte':'Sprechen',false);vSpeak(t,()=>vListen())};
+const vTap=mode=>{if(rec){if(recCtx===ctxTalk)vMemoEnd().catch(showErr);else vReply('Erst die laufende Aufnahme beenden.');return}
+  if(vOn){const same=vMode===mode;vStop();vHeard('');if(same)return}vMode=mode;vActs([]);if(!vPend.length)vPics([]);if(sr)sr.stop();vSay++;try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}
+  if(mode==='ask'&&(!navigator.onLine||!(window.SpeechRecognition||window.webkitSpeechRecognition))){vReply('Fragen per Sprache geht gerade nicht'+(navigator.onLine?'.':', weil Netz fehlt.')+' Du kannst unter „Einträge ansehen“ tippen und suchen.');return}
+  if(!navigator.onLine)return vMemoStart('Kein Netz.');if(!(window.SpeechRecognition||window.webkitSpeechRecognition))return vMemoStart('Spracherkennung fehlt hier.');vGot=false;vOn=true;vHeard('');vReply(mode==='ask'?'Was willst du wissen?':'Erzähl, ich schreibe mit.');vListen()};
+$('talk').onclick=()=>vTap('save');$('ask').onclick=()=>vTap('ask');
+const vGo=t=>{vReply(t);vBtn(vOn?(vMode==='ask'?'Ich antworte':'Gespeichert'):'',false);vSpeak(t,()=>vListen())};
 
 const vCap=t=>t.charAt(0).toUpperCase()+t.slice(1);
 /* Offen oder erledigt? Zukunft und Mängel sind offen, Berichtetes ist erledigt. */
@@ -526,25 +531,27 @@ function vFind(t){const P=parseQuery(t);if(/\b(noch zu tun|steht .*\ban|stehen .
   const words=P.words.filter(w=>!FILL.has(w));let base=cache.filter(e=>(!P.status||e.status===P.status)&&inRange(e.created,P.range)&&hasMedia(e,P.media));
   const typed=!!(P.status||P.range||P.media||P.nth);
   if(words.length){const sc=base.map(e=>[e,words.filter(w=>matchWords(e,[w])).length]);const top=Math.max(0,...sc.map(x=>x[1]));
-    if(top)base=sc.filter(x=>x[1]===top).map(x=>x[0]);else return{rows:[],words,typed}}
-  else if(!typed)return{rows:[],words,typed};
+    if(top)base=sc.filter(x=>x[1]===top).map(x=>x[0]);else return{rows:[],words,typed,status:P.status}}
+  else if(!typed)return{rows:[],words,typed,status:P.status};
   base.sort((a,b)=>b.created-a.created);if(P.nth){const pick=P.nth==='last'?base[0]:base[base.length-P.nth];base=pick?[pick]:[]}
-  return{rows:base,words,typed}}
+  return{rows:base,words,typed,status:P.status}}
 const vWhen=t=>{const k=dayKey(t),d=86400000;return(k===dayKey(Date.now())?'Heute':k===dayKey(Date.now()-d)?'Gestern':'Am '+new Date(t).toLocaleDateString('de-DE',{day:'numeric',month:'long',year:new Date(t).getFullYear()===new Date().getFullYear()?undefined:'numeric'}))+' um '+fmtTime(t)+' Uhr'};
 const vLine=e=>{const m=e.media,k=[['image','Foto'],['video','Video'],['audio','Sprachmemo']].filter(([x])=>m.some(y=>y.type===x)).map(x=>x[1]);return vWhen(e.created)+': '+(e.text||('nur '+(k.join(' und ')||'leer')))+(e.area?', '+e.area:'')+'. '+(e.status==='done'?'Erledigt.':'Offen.')};
 async function vHandle(raw){const n=norm(raw).replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
   if(/^(stopp?|fertig|ende|schluss|danke|das wars?|das war es|nichts|ist gut)( danke| erstmal| schon)?$/.test(n)){vStop();vReply('Alles klar.');vHeard('');return}
   if(/^(mach das |das )?(rueckgaengig|loesche? (das|den eintrag|den letzten( eintrag)?)( wieder| bitte)?|loeschen|wieder loeschen|vergiss das|nein das war nichts( fuer dich)?)( machen| bitte)?$/.test(n)){const ok=vLast&&Date.now()-vLast.at<600000&&await vDrop(vLast.id);vActs([]);vPics([]);vGo(ok?'Gelöscht.':'Es gibt keinen frischen Eintrag zum Löschen.');return}
-  const ask=vAsk(raw);
+  const looks=vAsk(raw),ask=vMode==='ask'?looks||n:'';
   /* "Die Lampe in Zimmer 12 ist erledigt" hakt einen vorhandenen offenen Eintrag ab */
   const done=!ask&&/ (ist|sind|habe ich|hab ich) (jetzt |schon |nun |auch )*(erledigt|fertig|gemacht)$/.exec(' '+n);
   if(done){const w=parseQuery(n.slice(0,done.index)).words.filter(x=>!FILL.has(x)),hit=w.length?cache.filter(e=>e.status==='open'&&matchWords(e,w)):[];
     if(hit.length===1){const e=hit[0];await vFlip(e.id,'done');vActs([['Rückgängig',async()=>{await vFlip(e.id,'open');vActs([]);vReply('Wieder offen.')}],['Als neuen Eintrag speichern',async()=>{await vFlip(e.id,'open');vSaved(await vSave(raw));vReply('Gespeichert.')}]]);vPics(e.media);vGo('Abgehakt: '+(e.text||'Eintrag ohne Text'));return}}
   if(ask){const f=vFind(ask),l=f.rows;const keep=['Als Eintrag speichern',async()=>{const e=await vSave(raw);vSaved(e);vReply('Gespeichert.')}];
-    if(!l.length){vActs([keep]);vPics([]);vGo('Dazu finde ich keinen Eintrag'+(f.words.length?' mit '+f.words.join(' und '):'')+'.');return}
+    if(!l.length){vActs([keep]);vPics([]);vGo(f.words.length?'Dazu finde ich keinen Eintrag mit '+f.words.join(' und ')+'.':f.status==='open'?'Es ist nichts mehr offen.':f.typed?'Dafür ist nichts eingetragen.':'Das habe ich nicht verstanden. Nenn mir ein Stichwort, zum Beispiel Pumpe oder Zimmer 12.');return}
     vActs([...(l.length===1?[['Eintrag öffnen',()=>openDlg(vGet(l[0].id),true)]]:[['Alle '+l.length+' ansehen',()=>{$('q').value=ask;$('book').open=true;render();$('book').scrollIntoView()}]]),keep]);
     vPics(l.slice(0,3).flatMap(e=>e.media));vGo((l.length>1?l.length+' Einträge. '+(l.length>3?'Die neuesten drei: ':''):'')+l.slice(0,3).map(vLine).join('\n'));return}
-  const had=vPend.length,e=await vSave(raw);vSaved(e);vGo('Gespeichert, '+(e.status==='done'?'erledigt':'offen')+'.'+(had?' Das Bild ist dabei.':''))}
+  const had=vPend.length,e=await vSave(raw);vSaved(e);
+  if(looks){const b=document.createElement('button');b.type='button';b.textContent='Das war eine Frage';b.onclick=async()=>{vStop();await vDrop(e.id);vMode='ask';await vHandle(raw)};$('vActs').prepend(b)}
+  vGo('Gespeichert, '+(e.status==='done'?'erledigt':'offen')+'.'+(had?' Das Bild ist dabei.':''))}
 
 /* Fotos und Videos: an den gerade gesprochenen Eintrag, sonst an den nächsten */
 for(const[b,f]of[['vShot','vfShot'],['vFilm','vfFilm'],['vGal','vfGal']]){$(b).onclick=()=>{vStop();$(f).click()};
@@ -553,10 +560,10 @@ for(const[b,f]of[['vShot','vfShot'],['vFilm','vfFilm'],['vGal','vfGal']]){$(b).o
     if(!add.length){vReply('Das konnte ich nicht speichern.');return}
     const ids=new Set(add.map(m=>m.id)),e=vLast&&Date.now()-vLast.at<600000&&vGet(vLast.id);
     const drop=async()=>{for(const m of add)await delBlob(m.id)};
-    if(e){try{e.media=[...e.media,...add];e.changed=Date.now();await put(e);await render()}catch(err){showErr(err);vPend.push(...add);vReply('Noch nicht zugeordnet. Tippe auf Sprechen und sag, worum es geht.');return}
+    if(e){try{e.media=[...e.media,...add];e.changed=Date.now();await put(e);await render()}catch(err){showErr(err);vPend.push(...add);vReply('Noch nicht zugeordnet. Tippe auf Eintragen und sag, worum es geht.');return}
       const off=async()=>{const y=vGet(e.id);if(y){y.media=y.media.filter(m=>!ids.has(m.id));y.changed=Date.now();await put(y);await render()}};
-      vPics(add);vReply('Gespeichert bei: '+(e.text||'Eintrag ohne Text'));vActs([['Gehört zu etwas anderem',async()=>{vPend.push(...add);await off();vLast=null;vActs([]);vPics(vPend);vReply('Tippe auf Sprechen und sag, worum es geht.')}],['Rückgängig',async()=>{await off();await drop();vActs([]);vPics([]);vReply('Bild entfernt.')}]])}
-    else{vPend.push(...add);vPics(vPend);vReply('Ist da. Tippe auf Sprechen und sag, worum es geht.');vActs([['Ohne Text speichern',async()=>{const x=await vSave('');vSaved(x);vReply('Gespeichert.')}],['Verwerfen',async()=>{const d=vPend;vPend=[];for(const m of d)await delBlob(m.id);vActs([]);vPics([]);vReply('Verworfen.')}]])}}}
+      vPics(add);vReply('Gespeichert bei: '+(e.text||'Eintrag ohne Text'));vActs([['Gehört zu etwas anderem',async()=>{vPend.push(...add);await off();vLast=null;vActs([]);vPics(vPend);vReply('Tippe auf Eintragen und sag, worum es geht.')}],['Rückgängig',async()=>{await off();await drop();vActs([]);vPics([]);vReply('Bild entfernt.')}]])}
+    else{vPend.push(...add);vPics(vPend);vReply('Ist da. Tippe auf Eintragen und sag, worum es geht.');vActs([['Ohne Text speichern',async()=>{const x=await vSave('');vSaved(x);vReply('Gespeichert.')}],['Verwerfen',async()=>{const d=vPend;vPend=[];for(const m of d)await delBlob(m.id);vActs([]);vPics([]);vReply('Verworfen.')}]])}}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&vOn)vStop()});
 
 /* ---- Google Drive: nach jeder Änderung sichern, ohne Netz später nachholen ---- */
