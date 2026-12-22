@@ -44,7 +44,7 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   <h1>Arbeits-Logbuch</h1>
   <div class="pills"><span class="pill" id="net">Online</span><span class="pill" id="queue">0 offen</span><span class="pill" id="mem">Speicher …</span></div>
 </header>
-<p class="note">Version 15 · Alles bleibt auf diesem Handy.</p>
+<p class="note">Version 16 · <span id="gState">Alles bleibt auf diesem Handy.</span></p>
 
 <style>
 .voice{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;padding:14px 0 22px}
@@ -165,6 +165,10 @@ input,select,textarea{width:100%;min-height:48px;border-radius:10px;border:1px s
   <button type="button" id="bExp" style="width:100%;margin-top:20px">Sicherung erstellen</button>
   <p class="hint" id="expHint" role="status">Erstellt eine Datei mit Texten und Fotos. Videos und Sprachmemos sind nicht enthalten.</p>
 </section></details>
+<details class="fold" id="gBox" hidden><summary>Google Drive</summary>
+  <p class="hint" id="gInfo" role="status" style="font-size:16px"></p>
+  <div class="row"><button type="button" id="gNow">Jetzt sichern</button><button type="button" id="gBack">Aus Drive zurückholen</button><button type="button" id="gOff">Trennen</button></div>
+</details>
 </div>
 
 <style>
@@ -236,7 +240,7 @@ async function all(){if(!db)return mem.slice();try{return await tx('readonly',s=
 /* Einträge speichern nur Verweise auf Medien; die Dateien selbst liegen im Medien-Speicher. */
 const slim=e=>({...e,media:e.media.map(({big,blob,...m})=>m.stored?m:{...m,blob})});
 async function put(e){const x=slim(e);if(!db){mem=mem.filter(y=>y.id!==x.id);mem.push(e);return}await tx('readwrite',s=>s.put(x))}
-async function del(id){mem=mem.filter(x=>x.id!==id);if(db){try{await tx('readwrite',s=>s.delete(id))}catch(e){}}}
+async function del(id){gGone(id);mem=mem.filter(x=>x.id!==id);if(db){try{await tx('readwrite',s=>s.delete(id))}catch(e){}}}
 const putBlob=(id,blob)=>tx('readwrite',s=>s.put({id,blob}),'media');
 const getBlob=async id=>{try{const r=await tx('readonly',s=>s.get(id),'media');return r&&r.blob}catch(e){return null}};
 const delBlob=async id=>{try{await tx('readwrite',s=>s.delete(id),'media')}catch(e){}};
@@ -386,6 +390,7 @@ async function render(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[];renderNe
     <div class="acts"><button type="button" class="${e.status==='done'?'bOpen':'bDone'}" data-t="${e.id}">${e.status==='done'?'Wieder öffnen':'✓ Erledigt'}</button><button type="button" data-e="${e.id}">Bearbeiten</button><button type="button" data-c="${e.id}">Foto machen</button><button type="button" data-v="${e.id}">Video machen</button><button type="button" data-g="${e.id}">Galerie</button><button type="button" data-x="${e.id}">Löschen</button></div></article>`}
   $('list').innerHTML=out||`<div class="empty">${cache.length?'Keine Einträge zu diesem Filter.<br><small>'+esc(hint)+'</small>':'Noch keine Einträge. Leg oben los.'}</div>`;
   $('queue').textContent=cache.filter(e=>e.status!=='done').length+' offen';
+  gSoon();
   try{const s=await navigator.storage.estimate();$('mem').textContent='Belegt: '+kb(s.usage||0)}catch(e){$('mem').textContent=db?'Speicher: Browser':'Nur Sitzung'}}
 $('list').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.t){const x=cache.find(y=>y.id===b.dataset.t);if(x){x.status=x.status==='done'?'open':'done';x.changed=Date.now();x.synced=false;await put(x);render()}}
@@ -546,6 +551,49 @@ for(const[b,f]of[['vShot','vfShot'],['vFilm','vfFilm'],['vGal','vfGal']]){$(b).o
       vPics(add);vReply('Gespeichert bei: '+(e.text||'Eintrag ohne Text'));vActs([['Gehört zu etwas anderem',async()=>{vPend.push(...add);await off();vLast=null;vActs([]);vPics(vPend);vReply('Tippe auf Sprechen und sag, worum es geht.')}],['Rückgängig',async()=>{await off();await drop();vActs([]);vPics([]);vReply('Bild entfernt.')}]])}
     else{vPend.push(...add);vPics(vPend);vReply('Ist da. Tippe auf Sprechen und sag, worum es geht.');vActs([['Ohne Text speichern',async()=>{const x=await vSave('');vSaved(x);vReply('Gespeichert.')}],['Verwerfen',async()=>{const d=vPend;vPend=[];for(const m of d)await delBlob(m.id);vActs([]);vPics([]);vReply('Verworfen.')}]])}}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&vOn)vStop()});
+
+/* ---- Google Drive: nach jeder Änderung sichern, ohne Netz später nachholen ---- */
+const gLoad=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},gStore=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let gCon=gLoad('logbuch.drive',null),gRun=false,gT=0,gErr='',gBig=0;const GMAX=30*1048576;
+function gGone(id){if(gCon){const l=gLoad('logbuch.weg',[]);l.push(id);gStore('logbuch.weg',l)}}
+const gTodo=l=>l.filter(e=>e.gAt!==e.changed||e.media.some(m=>!m.up&&!m.tooBig&&!m.missing)).length+gLoad('logbuch.weg',[]).length;
+function gShow(n){if(!gCon){$('gBox').hidden=true;$('gState').textContent='Alles bleibt auf diesem Handy.';return}$('gBox').hidden=false;
+  const last=gLoad('logbuch.gOk',0);const t=n?(gRun?n+' Änderungen werden gesichert …':!navigator.onLine?n+' Änderungen warten auf Netz.':n+' Änderungen noch nicht in Drive.'):'Alles in Google Drive gesichert.';
+  $('gState').textContent=t;$('gInfo').textContent=t+(last?' Zuletzt: '+vWhen(last)+'.':'')+(gErr?' Fehler: '+gErr:'')+(gBig?' '+gBig+' große Videos (über 30 MB) bleiben nur auf dem Handy.':'')}
+async function gCall(o){const a=new AbortController(),t=setTimeout(()=>a.abort(),240000);try{const r=await fetch(gCon.u,{method:'POST',body:JSON.stringify({key:gCon.k,...o}),signal:a.signal});const j=await r.json();if(!j.ok)throw new Error(j.error||'Drive hat abgelehnt');return j}finally{clearTimeout(t)}}
+const gOne=id=>tx('readonly',s=>s.get(id));
+/* Nur die Merker setzen, damit eine zwischenzeitliche Änderung am Eintrag nicht überschrieben wird */
+async function gMark(id,fn){await new Promise((res,rej)=>{const t=db.transaction('entries','readwrite'),s=t.objectStore('entries'),q=s.get(id);q.onsuccess=()=>{if(q.result){fn(q.result);s.put(q.result)}};t.oncomplete=res;t.onerror=()=>rej(t.error)});const c=cache.find(x=>x.id===id);if(c)fn(c)}
+function gSoon(){if(!db)return;clearTimeout(gT);gT=setTimeout(()=>gSync(),1500);all().then(l=>{gBig=l.flatMap(e=>e.media).filter(m=>m.tooBig).length;gShow(gCon?gTodo(l):0)})}
+async function gSync(){if(!gCon||!db||gRun||!navigator.onLine)return;let list=await all();if(!gTodo(list)){gErr='';gShow(0);return}gRun=true;gErr='';gShow(gTodo(list));let ok=true;
+  try{for(const id of gLoad('logbuch.weg',[])){await gCall({op:'delete',id});gStore('logbuch.weg',gLoad('logbuch.weg',[]).filter(x=>x!==id))}
+    for(const {id} of list.sort((a,b)=>b.created-a.created)){let e=await gOne(id);if(!e)continue;
+      if(e.gAt!==e.changed){const ch=e.changed;const a=await gCall({op:'entry',entry:{id,created:e.created,changed:ch||e.created,text:e.text||'',area:e.area||'',status:e.status,media:e.media.map(m=>m.id)}});
+        await gMark(id,x=>{x.gAt=ch;for(const m of x.media)m.up=a.have.includes(m.id)})}
+      e=await gOne(id);if(!e)continue;
+      for(const m of e.media){if(m.up||m.tooBig||m.missing)continue;const b=m.blob||await getBlob(m.id),flag=(k)=>gMark(id,x=>{const y=x.media.find(z=>z.id===m.id);if(y)y[k]=true});
+        if(!b){await flag('missing');continue}if(b.size>GMAX){await flag('tooBig');continue}
+        const mime=(b.type||'application/octet-stream').split(';')[0],ext={'image/jpeg':'jpg','image/png':'png','video/mp4':'mp4','video/webm':'webm','audio/webm':'webm','audio/mp4':'m4a','video/quicktime':'mov','video/3gpp':'3gp'}[mime]||mime.split('/')[1];
+        const d=await dataUrl(b);await gCall({op:'media',entry:id,id:m.id,type:m.type,mime,name:dayKey(e.created)+' '+fmtTime(e.created).replace(':','-')+' '+({image:'Foto',video:'Video',audio:'Sprachmemo'}[m.type])+' '+m.id.slice(-5)+'.'+ext,data:d.slice(d.indexOf(',')+1)});await flag('up')}
+      gShow(gTodo(await all()))}
+    gStore('logbuch.gOk',Date.now())}
+  catch(err){ok=false;gErr=err.name==='AbortError'?'dauert zu lange':err instanceof TypeError?'Drive nicht erreichbar':errText(err)}
+  gRun=false;list=await all();gBig=list.flatMap(e=>e.media).filter(m=>m.tooBig).length;const n=gTodo(list);gShow(n);if(n){clearTimeout(gT);gT=setTimeout(gSync,ok?1500:120000)}}
+$('gNow').onclick=()=>{if(!navigator.onLine){$('gInfo').textContent='Gerade kein Netz.';return}gSync()};
+$('gOff').onclick=()=>{const b=$('gOff');if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Wirklich trennen?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Trennen'},4000);return}gCon=null;try{localStorage.removeItem('logbuch.drive')}catch(e){}gShow(0)};
+$('gBack').onclick=async()=>{const say=t=>$('gInfo').textContent=t;if(gRun)return say('Erst wird noch gesichert. Gleich noch mal versuchen.');gRun=true;$('gBack').disabled=true;let n=0,f=0;
+  try{say('Hole die Liste …');const l=(await gCall({op:'list'})).entries,have=new Set((await all()).map(e=>e.id)),gone=new Set(gLoad('logbuch.weg',[]));
+    for(const e of l){if(have.has(e.id)||gone.has(e.id)||!Number.isFinite(e.created))continue;say('Hole Eintrag '+(n+1)+' …');const media=[];
+      for(const m of e.media)try{const a=await gCall({op:'file',entry:e.id,id:m.id});const bin=atob(a.data),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);await putBlob(m.id,new Blob([u],{type:a.mime}));media.push({id:m.id,type:m.type,size:u.length,stored:true,up:true})}catch(err){f++}
+      await put({id:e.id,created:e.created,changed:e.changed,gAt:media.length===e.media.length?e.changed:0,text:e.text,area:e.area,status:e.status,media,synced:true});n++}
+    gRun=false;await render();say(n+' Einträge zurückgeholt.'+(f?' '+f+' Dateien ließen sich nicht holen.':''))}
+  catch(err){gRun=false;say('Zurückholen hat nicht geklappt: '+errText(err))}$('gBack').disabled=false};
+function gLink(){const m=/^#verbinden=([\w-]+)$/.exec(location.hash);if(!m)return;history.replaceState(null,'',location.pathname);
+  let c;try{c=JSON.parse(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')))}catch(e){}
+  if(!c||!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(c.u)||!/^\w{20,100}$/.test(c.k)){vReply('Dieser Verbindungslink stimmt nicht.');return}
+  vReply('Soll das Logbuch ab jetzt in deinem Google Drive gesichert werden?');vActs([['Verbinden',async()=>{const old=gCon;gCon=c;vActs([]);vReply('Verbinde …');
+    try{await gCall({op:'ping'});gStore('logbuch.drive',c);vReply('Verbunden. Deine Einträge werden jetzt gesichert.');gSync()}catch(err){gCon=old;vReply('Das Verbinden hat nicht geklappt. Öffne den Link noch mal.');showErr(err)}}],['Nein',()=>{vActs([]);vReply('Nicht verbunden.')}]])}
+addEventListener('hashchange',gLink);addEventListener('online',()=>gSoon());document.addEventListener('visibilitychange',()=>{if(!document.hidden)gSoon()});setInterval(()=>{if(!document.hidden)gSoon()},300000);setTimeout(gLink,0);
 
 /* ---- Export für den Claude-Speicher: Texte und Fotos als eine Datei ---- */
 const dataUrl=b=>new Promise((res,rej)=>{const f=new FileReader();f.onload=()=>res(f.result);f.onerror=()=>rej(f.error);f.readAsDataURL(b)});
